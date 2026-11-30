@@ -1,0 +1,28 @@
+# 本地开发。默认 profile 就是这个，改完直接 Run 即可
+server:
+  port: 8080
+
+spring:
+  datasource:
+    url: jdbc:mysql://localhost:3306/ruohevideo?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+    username: root
+    password: 123456
+  data:
+    redis:
+      host: localhost
+  rabbitmq:
+    host: localhost
+mybatis:
+  configuration:
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl  # 本地打 SQL，方便看 N+1
+
+# 文件上传路径（开发阶段本地存储）
+file:
+  upload-dir: D:/project-video-web/videos
+
+ai:
+  audit:
+    base-url: http://127.0.0.1:8000
+  assistant:
+    base-url: http://127.0.0.1:8000
+  internal-token: ruohe-internal-2026

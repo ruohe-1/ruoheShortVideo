@@ -9,7 +9,7 @@ target/
 # OS
 .DS_Store
 Thumbs.db
-
+.env
 # Logs
 *.log
 
@@ -17,4 +17,7 @@ Thumbs.db
 uploads/
 
 # Local config (contains credentials)
-src/main/resources/application.yml
+*.env.local
+src/main/resources/application-local.yml
+
+

@@ -1,42 +1,80 @@
 server:
-  port: 8080
-  servlet:
-    multipart:
-      max-file-size: 100MB
-      max-request-size: 100MB
+  port: ${SERVER_PORT:8080}
 
 spring:
+  application:
+    name: ruohe-video
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
   datasource:
-    url: jdbc:mysql://localhost:3306/ruohevideo?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai
-   
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/${MYSQL_DB:ruohevideo}?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
     driver-class-name: com.mysql.cj.jdbc.Driver
+    username: ${MYSQL_USER:root}
+    password:  ${MYSQL_PASSWORD:123456}
 
   data:
     redis:
-      host: localhost
-      port: 6379
-      database: 0
-
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DB:0}
+      timeout: 3000ms # 挂了别让请求一直挂着，好走熔断降级
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+    virtual-host: ${RABBITMQ_VHOST:/}
+    listener:
+      simple:
+        acknowledge-mode: manual # 手动 ACK，保证消息不丢
+        prefetch: 10 # 每次拉取 10 条，避免堆积
+  mvc:
+    async:
+      request-timeout: 120000 # 流式接口最长 2 分钟，默认 30 秒会中途掐断
   servlet:
     multipart:
-      max-file-size: 100MB
-      max-request-size: 100MB
+      max-file-size: 1000MB
+      max-request-size: 1000MB
 
 mybatis:
   mapper-locations: classpath:mapper/*.xml
   type-aliases-package: com.shortvideo.pojo.entity
   configuration:
     map-underscore-to-camel-case: true
-    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+    log-impl: ${MYBATIS_LOG_IMPL:org.apache.ibatis.logging.stdout.StdOutImpl}
+
 
 # JWT 配置
 jwt:
-
-  expiration: 604800000  # 7 天，单位毫秒
+  secret: ${JWT_SECRET:ruohe123456789012345678901234567}
+  expiration: ${JWT_EXPIRATION:604800000}  # 7 天，单位毫秒
 
 # 文件上传路径（开发阶段本地存储）
-upload:
-  path: ./uploads/
-
 file:
-  upload-dir: D:\project-video-web\videos
+  upload-dir: ${FILE_UPLOAD_DIR:D:/project-video-web/videos}
+  ffmpeg-path:  ${FFMPEG_PATH:ffmpeg}
+  ffprobe-path: ${FFPROBE_PATH:ffprobe}
+
+ai:
+  audit:
+    base-url: ${AI_BASE_URL:http://127.0.0.1:8000}
+  assistant:
+    base-url: ${AI_BASE_URL:http://127.0.0.1:8000}
+  internal-token: ${AI_INTERNAL_TOKEN:ruohe-internal-2026}
+  chat:
+    bucket-capacity: ${AI_BUCKET_CAPACITY:5}
+    tokens-per-minute: ${AI_TOKENS_PER_MINUTE:10}
+    lock-seconds:  ${AI_LOCK_SECONDS:180}
+  quota:
+    daily-tokens: ${AI_DAILY_TOKENS:60000} # 每天 6 万 tokens
+
+ip2region:
+  xdb: ${IP2REGION_XDB:ip2region_v4.xdb}
+
+#阿里云OSS
+aliyun:
+  oss:
+    endpoint: ${OSS_ENDPOINT:https://oss-cn-beijing.aliyuncs.com}
+    bucketName: ${OSS_BUCKET:ruohe-java}
+    region: ${OSS_REGION:cn-beijing}
