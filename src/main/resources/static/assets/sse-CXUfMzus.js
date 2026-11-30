@@ -1,0 +1,7 @@
+async function e(e,{method:n=`GET`,body:r,onEvent:i,onError:a,onClose:o}={},s){let c=localStorage.getItem(`token`),l;try{l=await fetch(e,{method:n,headers:{Accept:`text/event-stream`,...r?{"Content-Type":`application/json`}:{},...c?{Authorization:`Bearer ${c}`}:{}},body:r?JSON.stringify(r):void 0,signal:s})}catch(e){e.name!==`AbortError`&&a?.(e);return}if(!l.ok){if(l.status===401)a?.(Error(`登录已过期，请重新登录`));else{let e=``;try{let t=await l.json();e=t?.msg||t?.message||``}catch{}a?.(Error(e||`SSE 连接失败: ${l.status}`))}return}if(!l.body){a?.(Error(`当前浏览器不支持流式响应`));return}let u=l.body.getReader(),d=new TextDecoder(`utf-8`),f=``;try{for(;;){let{value:e,done:n}=await u.read();if(n)break;f=(f+d.decode(e,{stream:!0})).replace(/\r\n/g,`
+`);let r;for(;(r=f.indexOf(`
+
+`))>=0;){let e=f.slice(0,r);f=f.slice(r+2);let n=t(e);n&&i?.(n.event,n.data)}}if(f.trim()){let e=t(f.replace(/\r\n/g,`
+`));e&&i?.(e.event,e.data)}o?.()}catch(e){if(e.name===`AbortError`)return;a?.(e)}}function t(e){let t=`message`,n=[];for(let r of e.split(`
+`)){let e=r.trimStart();!e||e.startsWith(`:`)||(e.startsWith(`event:`)?t=e.slice(6).trim():e.startsWith(`data:`)&&n.push(e.slice(5).replace(/^ /,``)))}if(!n.length)return null;let r=n.join(`
+`);try{return{event:t,data:JSON.parse(r)}}catch{return{event:t,data:r}}}export{e as t};
