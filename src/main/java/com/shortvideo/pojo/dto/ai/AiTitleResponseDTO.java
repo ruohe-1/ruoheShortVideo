@@ -31,4 +31,6 @@ public class AiTitleResponseDTO {
     private String ruleEngineMsg; // 规则引擎消息
     @JsonProperty("retry_count")
     private Integer retryCount; // 重试次数
+    @JsonProperty("core_text")
+    private String coreText; // 核心文本 rag索引用
 }

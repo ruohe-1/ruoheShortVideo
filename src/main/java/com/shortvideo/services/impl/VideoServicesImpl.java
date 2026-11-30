@@ -27,6 +27,8 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import com.shortvideo.util.CurrentHolderUtil;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
@@ -71,6 +73,8 @@ public class VideoServicesImpl implements VideoServices {
     private SearchSuggestServices searchSuggestServices;
     @Autowired
     private AssistTaskServices assistTaskServices;
+    @Autowired
+    private AssistTaskMapper assistTaskMapper;
 //    @Value("${file.upload-dir}")
 //    private String uploadDir;
 
@@ -101,10 +105,12 @@ public class VideoServicesImpl implements VideoServices {
     }
 
     // 发布视频
+    @Transactional
     @Override
     public Long publish(VideoPunishDTO dto) {
         Long userId = CurrentHolderUtil.getCurrent();
         String key = UPLOAD_OWNER_PREFIX + dto.getVideoUrl();
+        //1. 校验视频地址的归属
         String owner = stringRedisTemplate.opsForValue().get(key);
         if (owner == null || !owner.equals(userId.toString())) {
             throw new RuntimeException("视频地址无效或已过期，请重新上传");
@@ -120,11 +126,31 @@ public class VideoServicesImpl implements VideoServices {
         video.setDuration(dto.getDuration() == null ? 0 : dto.getDuration());
         video.setStatus(0);                                  // 转码中
         videoMapper.insert(video);
+        // 改进 用户可能不等ai任务或者ai任务失败了 这时候就没有 taskId
+        if(dto.getTaskId() != null && !dto.getTaskId().isBlank()){
+            int n = assistTaskMapper.bindVideoId(
+                    dto.getTaskId(), userId, dto.getVideoUrl(), video.getId()); // 绑定视频id跟任务id 用于后面核心文本rag索引
+            if(n == 0){ //todo rag建立索引放在审核通过后
+                // 任务不存在 / 不是你 / 视频地址对不上 / 已被用过
+                throw new RuntimeException("AI 任务无效或已被使用");
+            }
+        }
+
         stringRedisTemplate.delete(key);
          //异步开启AI视频审核
 //       aiAuditServices.auditVideoAsync(video.getId());
         //这里抽到转码结束后再去调用AI审核 原文件传到oss 异步转为h.264
-        videoTranscodeServices.transcodeAsync(video.getId(), dto.getVideoUrl());
+//        videoTranscodeServices.transcodeAsync(video.getId(), dto.getVideoUrl());
+        //转码必须得事务提交后再转码 否则如果事务回滚转码任务会找不到这条视频 因为异步线程可能在事务没有提交时就执行了 由于mysql的隔离级别导致未提交的事务不可见
+        Long videoId = video.getId();
+        String url = dto.getVideoUrl();
+        // 事务提交后的钩子方法回调
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                videoTranscodeServices.transcodeAsync(videoId, url);
+            }
+        });
         return video.getId();
     }
 

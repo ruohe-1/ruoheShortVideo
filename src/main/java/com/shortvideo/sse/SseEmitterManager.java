@@ -14,7 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class SseEmitterManager {
 
     private final Map<String, SseEmitter> sseEmitters = new ConcurrentHashMap<>();
-    // todo
+    // todo 多实例时候改为redis pub/sub
     // 创建或替换 emitter
     public SseEmitter create(String taskId){
         SseEmitter emitter = new SseEmitter(0L); // 0L 表示永不超时
@@ -88,7 +88,5 @@ public class SseEmitterManager {
             }
         });
     }
-
-
 
 }

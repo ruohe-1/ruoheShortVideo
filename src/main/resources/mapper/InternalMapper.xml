@@ -50,4 +50,36 @@
         where video_id = #{videoId}
         limit 1
     </select>
+<!--    coalesce 非A即B-->
+    <select id="selectVideoKnowledge" resultType="com.shortvideo.pojo.vo.ai.VideoKnowledgeVO">
+        select
+        v.id as videoId,
+        v.title as title,
+        v.description as description,
+        v.tags as tags,
+        v.play_url as playUrl,
+        u.nickname as authorName,
+        v.status as status,
+        c.name as categoryName,
+            coalesce(
+                   (select t.core_text from assist_task t
+                     where t.video_id = v.id and t.core_text is not null
+                     order by t.id desc limit 1),
+                   (select t.core_text from assist_task t
+                     where t.video_url = v.play_url and t.core_text is not null
+                     order by t.id desc limit 1)
+               ) as coreText,
+            coalesce(
+                   (select t.task_id from assist_task t
+                     where t.video_id = v.id and t.task_id is not null
+                     order by t.id desc limit 1),
+                   (select t.task_id from assist_task t
+                     where t.video_url = v.play_url and t.task_id is not null
+                     order by t.id desc limit 1)
+               ) as taskId
+        from video v
+        left join user_high u on u.id = v.user_id
+        left join category c on c.id = v.category_id
+        where v.id = #{videoId}
+    </select>
 </mapper>

@@ -1,7 +1,6 @@
 package com.shortvideo.consumer;
 
 
-import com.alibaba.fastjson2.JSON;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rabbitmq.client.Channel;
 import com.shortvideo.client.AiAuditClient;
@@ -10,7 +9,7 @@ import com.shortvideo.mapper.AssistTaskMapper;
 import com.shortvideo.pojo.dto.ai.AiAssistMessageDTO;
 import com.shortvideo.pojo.dto.ai.AiTitleRequestDTO;
 import com.shortvideo.pojo.dto.ai.AiTitleResponseDTO;
-import com.shortvideo.pojo.entity.AssistTask;
+import com.shortvideo.pojo.entity.ai.AssistTask;
 import com.shortvideo.sse.SseEmitterManager;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -62,10 +61,12 @@ public class AiAssistTaskConsumer {
 
             // 使用AtomicInteger来避免多线程环境下的进度更新问题
             AtomicInteger progress = new AtomicInteger(20);
-            ScheduledFuture<?> tick = ticker.scheduleAtFixedRate(() -> {
+            ScheduledFuture<?>[] tickRef = new ScheduledFuture<?>[1];
+            tickRef[0] = ticker.scheduleAtFixedRate(() -> {
                 int cur = progress.get();
                 if ( cur >= 80) {
                     log.info("AI标题生成任务进度已达到80，返回");
+                    tickRef[0].cancel(false);
                     return;
                 }
                 int next = Math.min(80,cur + 5);
@@ -86,16 +87,18 @@ public class AiAssistTaskConsumer {
             }catch (Exception e){
                 log.error("AI标题生成任务处理失败", e);
                 // 取消定时器
-                tick.cancel(false);
+                tickRef[0].cancel(false);
             }
             if (resp == null){
                 fail(taskId, "AI 服务无响应或返回为空");
             }else {
                 // 使用jackson 落库 保证  result_json 与 SSE 推送字段名完全一致
                 //这里得 取消定时器否则 一直是更新80
-                tick.cancel(false);
+                tickRef[0].cancel(false);
                 pushProgress(taskId,90,"结果整理中");
-                assistTaskMapper.updateSuccess(taskId, objectMapper.writeValueAsString(resp));
+                String respJson = objectMapper.writeValueAsString(resp);
+                String coreText = resp.getCoreText();
+                assistTaskMapper.updateSuccess(taskId, respJson,coreText);
                 sseEmitterManager.push(taskId, "done", resp);
                 sseEmitterManager.complete(taskId);
             }

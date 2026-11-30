@@ -16,4 +16,6 @@ public class VideoPunishDTO {
     private String tags;          // 逗号分隔：旅行,海边,vlog
     private Long categoryId;
     private Integer duration;
+    //AI 文案任务 id（可空：用户没等 AI 或 AI 失败时就没有）
+    private String taskId;
 }

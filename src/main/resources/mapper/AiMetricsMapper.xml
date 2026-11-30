@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shortvideo.mapper.AiMetricsMapper">
+
+    <select id="selectTodayStatus" resultType="java.util.Map">
+        select status,count(*) as cnt
+        from ai_message
+        where `role` = 'assistant' and created_time >= curdate()
+        <if test="userId != null">and user_id = #{userId}</if>
+        group by status
+    </select>
+    <select id="selectTokenSum" resultType="java.util.Map">
+        select
+            ifnull(sum(prompt_tokens),0) as prompt,
+            ifnull(sum(completion_tokens),0) as completion,
+            ifnull(sum(prompt_tokens),0) + ifnull(sum(completion_tokens),0) as total,
+            count(*) as answers
+        from ai_message
+        where `role` = 'assistant' and status = 'DONE'
+        and created_time >= date_sub(curdate(),interval #{days} day)
+        <if test="userId != null">and user_id = #{userId}</if>
+    </select>
+    <select id="selectTtftSamples" resultType="java.lang.Integer">
+        select ttft_ms
+        from ai_message
+        where `role` = 'assistant' and ttft_ms is not null and ttft_ms &gt; 0
+        and created_time >= date_sub(curdate(),interval #{days} day)
+        <if test="userId != null">and user_id = #{userId}</if>
+        order by id desc
+        limit 5000
+    </select>
+    <select id="selectRouteCount" resultType="java.util.Map">
+        select
+            ifnull(route,'agent' ) as route,count(*) as cnt
+        from ai_message
+        where `role` = 'assistant'
+        and created_time >= date_sub(curdate(),interval #{days} day)
+        <if test="userId != null">and user_id = #{userId}</if>
+        group by ifnull(route,'agent')
+    </select>
+    <select id="selectFeedbackSum" resultType="java.util.Map">
+        select
+            ifnull(sum(case when feedback = 1 then 1 else 0 end),0) as up,
+            ifnull(sum(case when feedback = -1 then 1 else 0 end),0) as down
+        from ai_message
+        where `role` = 'assistant'
+        and created_time >= date_sub(curdate(),interval #{days} day)
+        <if test="userId != null">and user_id = #{userId}</if>
+    </select>
+    <select id="selectFeedbackReasons" resultType="java.util.Map">
+        select
+            feedback_reason as reason,
+            count(*) as cnt
+        from ai_message
+        where `role` = 'assistant' and feedback = -1 and feedback_reason is not null
+        and created_time >= date_sub(curdate(),interval #{days} day)
+        <if test="userId != null">and user_id = #{userId}</if>
+        group by feedback_reason
+        order by cnt desc
+        limit #{limit}
+    </select>
+    <select id="selectDailyTrend" resultType="java.util.Map">
+        select
+            date_format(created_time,"%m-%d") as date,
+            count(*) as answers,
+            ifnull(sum(case when status = 'DONE' then 0 else 1 end), 0) as failed,
+            ifnull(sum(prompt_tokens), 0) + ifnull(sum(completion_tokens), 0) as tokens
+        from ai_message
+        where `role` = 'assistant'
+        and created_time >= date_sub(curdate(),interval #{days} day)
+        <if test="userId != null">and user_id = #{userId}</if>
+        group by date_format(created_time, '%Y-%m-%d'), date_format(created_time, '%m-%d')
+        order by date_format(created_time, '%Y-%m-%d')
+    </select>
+</mapper>

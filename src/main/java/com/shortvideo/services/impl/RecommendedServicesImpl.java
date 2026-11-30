@@ -1,6 +1,7 @@
 package com.shortvideo.services.impl;
 
 import com.alibaba.fastjson2.JSON;
+import com.shortvideo.governance.LocalPoolCache;
 import com.shortvideo.mapper.UserViewHistoryMapper;
 import com.shortvideo.mapper.VideoMapper;
 import com.shortvideo.pojo.entity.Video;
@@ -52,6 +53,8 @@ public class RecommendedServicesImpl implements RecommendedServices {
     private StringRedisTemplate stringRedisTemplate;
     @Autowired
     private UserViewHistoryMapper userViewHistoryMapper;
+    @Autowired
+    private LocalPoolCache localPoolCache;
     @Override
     public CursorPageVO<VideoFeedVO> recommendVideo(int offset, int size) {
         //1. 获取登录用户
@@ -85,16 +88,30 @@ public class RecommendedServicesImpl implements RecommendedServices {
     //获取推荐池 有缓存直接用 没有就现场算并写缓存
     private List<Long> getRankedPool(Long userId) {
         String key = RedisConstants.FEED_REC_PREFIX + (userId == null ? "guest" : userId);
-        String cached = stringRedisTemplate.opsForValue().get(key);//存进去列表被序列化成字符串了
-        if(cached != null && !cached.isEmpty()){
-            List<Long> ids = JSON.parseArray(cached, Long.class);
-            if(ids != null) return ids;
+        try {
+            String cached = stringRedisTemplate.opsForValue().get(key);//存进去列表被序列化成字符串了
+            if(cached != null && !cached.isEmpty()){
+                List<Long> ids = JSON.parseArray(cached, Long.class);
+                if(ids != null) return ids;
+            }
+        }catch (Exception e){
+            // Redis 不可用：不抛、不白屏，继续往下走本地兜底
+            log.warn("[feed] Redis 结果池缓存不可用，降级到本地缓存：{}", e.getMessage());
         }
+        // 本地兜底缓存 Redis 挂掉时，5 分钟内同一用户直接复用上次算好的池子
+        List<Long> local = localPoolCache.get(key);
+        if(local != null && !local.isEmpty()) return local;
         //缓存为空需计算 重建
         List<Long> pool = buildRankedPool(userId);
         if(!pool.isEmpty()){
-            stringRedisTemplate.opsForValue()
-                    .set(key, JSON.toJSONString(pool),POOL_CACHE_SECONDS, TimeUnit.SECONDS);
+            localPoolCache.put(key, pool);
+            try {
+                stringRedisTemplate.opsForValue()
+                        .set(key, JSON.toJSONString(pool),POOL_CACHE_SECONDS, TimeUnit.SECONDS);
+            }catch (Exception e){
+                // 回写失败没关系：本地缓存已经有了，下次还能用
+                log.warn("[feed] 回写 Redis 结果池失败：{}", e.getMessage());
+            }
         }
         return pool;
     }
@@ -123,13 +140,25 @@ public class RecommendedServicesImpl implements RecommendedServices {
         }
         //热门召回
         //从全局热度榜中取分数最高的前RECALL_HOT条
-        Set<String> hotMembers = stringRedisTemplate.opsForZSet()
-                .reverseRange(RedisConstants.FEED_HOT_KEY, 0, RECALL_HOT-1L);
-        if(hotMembers != null && !hotMembers.isEmpty()){
-            for(String member : hotMembers){
-                merged.add(Long.parseLong(member));
+        // 降级策略 redis挂了就用sql 同一套权重现算一份
+        List<Long> hotIds = new ArrayList<>();
+        try {
+            Set<String> hotMembers = stringRedisTemplate.opsForZSet()
+                    .reverseRange(RedisConstants.FEED_HOT_KEY, 0, RECALL_HOT-1L);
+            if(hotMembers != null && !hotMembers.isEmpty()){
+                for(String member : hotMembers){
+                    hotIds.add(Long.parseLong(member));
+                }
             }
+        }catch (Exception e) {
+            log.warn("[feed] Redis 热榜不可用，改用数据库热度排序兜底：{}", e.getMessage());
         }
+        if(hotIds.isEmpty()){
+            // 冷启动（zset 还没建起来）也走这里，行为一致
+            //todo sql里面的打分公式不一致
+            hotIds.addAll(videoMapper.selectHotCandidateIds(RECALL_HOT));
+        }
+        merged.addAll(hotIds);
         //新鲜召回 不然一直都是老式的爆款
         merged.addAll(videoMapper.selectFreshCandidateIds(RECALL_FRESH));
         if(merged.isEmpty()) return new ArrayList<>();

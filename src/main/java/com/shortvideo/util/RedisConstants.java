@@ -44,4 +44,10 @@ public class RedisConstants {
 
     //改进后用来校验是否是上传用户的视频
     public static final String UPLOAD_OWNER_PREFIX = "upload:owner:";
+
+
+    //AI助手：同一用户同时只能有一条流
+    public static final String AI_CHAT_LOCK_PREFIX = "ai:chat:lock:";
+    //AI助手：会话热窗口(list 最近20条原文带ID)
+    public static final String AI_MEM_WINDOW_PREFIX = "ai:mem:win:";
 }

@@ -5,7 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shortvideo.common.Result;
 import com.shortvideo.exceptionHandler.BusinessException;
 import com.shortvideo.mapper.AssistTaskMapper;
-import com.shortvideo.pojo.entity.AssistTask;
+import com.shortvideo.pojo.entity.ai.AssistTask;
 import com.shortvideo.services.AssistTaskServices;
 import com.shortvideo.sse.SseEmitterManager;
 import com.shortvideo.util.CurrentHolderUtil;

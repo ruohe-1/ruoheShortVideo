@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shortvideo.mapper.AiUserProfileMapper">
+    <insert id="upsert" parameterType="com.shortvideo.pojo.entity.ai.AiUserProfile">
+       insert into ai_user_profile (user_id,profile,confidence,decayed_time,updated_time)
+       values (#{userId},#{profile}, 0.70, #{decayedTime}, #{updatedTime})
+       on duplicate key update
+           profile = #{profile}, confidence = least(1.00, confidence + 0.10), decayed_time = #{decayedTime}, updated_time = #{updatedTime}
+    </insert>
+    <update id="decayAll">
+        update ai_user_profile set
+        confidence = greatest(0.20,
+                     round(confidence * pow(0.5, datediff(now(),decayed_time) / 7),2)),
+                                   decayed_time = now()
+        where decayed_time is not null
+        and datediff(now(), decayed_time) >= 1
+    </update>
+    <update id="adjustConfidence">
+        update ai_user_profile
+        set confidence = least(1.00,greatest(0.20, confidence + #{delta}))
+        where user_id = #{userId}
+    </update>
+    <delete id="clearProfile" parameterType="java.lang.Long">
+        delete from ai_user_profile where user_id = #{userId}
+    </delete>
+
+    <select id="selectByUserId" resultType="com.shortvideo.pojo.entity.ai.AiUserProfile">
+        select
+        user_id, profile, confidence, decayed_time, updated_time
+        from ai_user_profile
+        where user_id = #{userId}
+    </select>
+    <select id="selectStats" resultType="java.util.Map">
+        select
+            count(*) as profiles,
+            ifnull(round(avg(confidence),2),0) as avgConfidence,
+            ifnull(sum(case when confidence &lt; 0.30 then 1 else 0 end), 0) as lowConfidence
+        from ai_user_profile
+        <where>
+            <if test="userId != null">user_id = #{userId}</if>
+        </where>
+    </select>
+</mapper>

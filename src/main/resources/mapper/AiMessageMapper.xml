@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shortvideo.mapper.AiMessageMapper">
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        insert into ai_message
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="conversationId != null">conversation_id,</if>
+            <if test="userId != null">user_id,</if>
+            <if test="role != null">`role`,</if>
+            <if test="content != null">content,</if>
+            <if test="toolData != null">tool_data,</if>
+            <if test="status != null">status,</if>
+            <if test="model != null">model,</if>
+            <if test="promptTokens != null">prompt_tokens,</if>
+            <if test="completionTokens != null">completion_tokens,</if>
+            <if test="ttftMs != null">ttft_ms,</if>
+            <if test="finishReason != null">finish_reason,</if>
+            <if test="traceId != null">trace_id,</if>
+            <if test="clientMsgId != null">client_msg_id,</if>
+            <if test="createdTime != null">created_time,</if>
+        </trim>
+        values
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="conversationId != null">#{conversationId},</if>
+            <if test="userId != null">#{userId},</if>
+            <if test="role != null">#{role},</if>
+            <if test="content != null">#{content},</if>
+            <if test="toolData != null">#{toolData},</if>
+            <if test="status != null">#{status},</if>
+            <if test="model != null">#{model},</if>
+            <if test="promptTokens != null">#{promptTokens},</if>
+            <if test="completionTokens != null">#{completionTokens},</if>
+            <if test="ttftMs != null">#{ttftMs},</if>
+            <if test="finishReason != null">#{finishReason},</if>
+            <if test="traceId != null">#{traceId},</if>
+            <if test="clientMsgId != null">#{clientMsgId},</if>
+            <if test="createdTime != null">#{createdTime},</if>
+        </trim>
+    </insert>
+    <update id="finish">
+        update ai_message
+        <trim prefix="set" suffixOverrides=",">
+            <if test="content != null">content = #{content},</if>
+            <if test="status != null">status = #{status},</if>
+            <if test="finishReason != null">finish_reason = #{finishReason},</if>
+            <if test="model != null">model = #{model},</if>
+            <if test="toolData != null">tool_data = #{toolData},</if>
+            <if test="promptTokens != null">prompt_tokens = #{promptTokens},</if>
+            <if test="completionTokens != null">completion_tokens = #{completionTokens},</if>
+            <if test="ttftMs != null">ttft_ms = #{ttftMs},</if>
+            <if test="route != null">route = #{route},</if>
+        </trim>
+        where id = #{id}
+    </update>
+    <update id="updateAiMessageStatusById">
+        update ai_message
+        set status = #{status},
+            content = '',
+            finish_reason = null,
+            model = null
+        where id = #{regenerateMessageId}
+        and user_id = #{userId}
+        and conversation_id = #{conversationId}
+        and `role` = 'assistant'
+    </update>
+    <update id="updateFeedback">
+        update ai_message
+        set feedback = #{feedback},
+            feedback_reason = #{reason}
+        where id = #{messageId}
+        and user_id = #{userId}
+        and `role` = 'assistant'
+    </update>
+    <select id="selectRecent" resultType="com.shortvideo.pojo.entity.ai.AiMessage">
+        select id, conversation_id as conversationId, user_id as userId, `role`, content, status, model, prompt_tokens as promptTokens,
+               completion_tokens as completionTokens, ttft_ms as ttftMs, finish_reason as finishReason, trace_id as traceId, client_msg_id as clientMsgId, created_time as createdTime
+        from ai_message
+        where conversation_id = #{conversationId}
+        order by id desc
+        limit #{limit}
+    </select>
+    <select id="selectByClientMsgId" resultType="com.shortvideo.pojo.entity.ai.AiMessage">
+        select id, conversation_id as conversationId, user_id as userId, `role`, content, status, model, prompt_tokens as promptTokens,
+               completion_tokens as completionTokens, ttft_ms as ttftMs, finish_reason as finishReason, trace_id as traceId, client_msg_id as clientMsgId, created_time as createdTime
+        from ai_message
+        where client_msg_id = #{clientMsgId} and user_id = #{userId}
+        limit 1
+    </select>
+    <select id="selectMessages" resultType="com.shortvideo.pojo.entity.ai.AiMessage">
+        select id, conversation_id as conversationId, user_id as userId, `role`, content, status, model,
+        prompt_tokens as promptTokens, completion_tokens as completionTokens,
+        ttft_ms as ttftMs, finish_reason as finishReason, trace_id as traceId,
+        client_msg_id as clientMsgId, created_time as createdTime,
+        tool_data as toolData,
+        route,feedback,feedback_reason as feedbackReason
+        from ai_message
+        where user_id = #{userId}
+        and conversation_id = #{conversationId}
+        and `role` in ('user', 'assistant')
+        <if test="lastId != null and lastId > 0 ">
+            and id &lt; #{lastId}
+        </if>
+        order by id desc
+        limit #{limit}
+    </select>
+    <select id="selectById" resultType="com.shortvideo.pojo.entity.ai.AiMessage">
+        select
+        id, conversation_id as conversationId, user_id as userId, `role`, content, status, model, prompt_tokens as promptTokens,
+        completion_tokens as completionTokens, ttft_ms as ttftMs, finish_reason as finishReason, trace_id as traceId, client_msg_id as clientMsgId, created_time as createdTime
+        from ai_message
+        where id = #{regenerateMessageId}
+        and role = 'assistant'
+    </select>
+    <select id="selectByUserIdAndMessageId" resultType="com.shortvideo.pojo.entity.ai.AiMessage">
+        select id, conversation_id as conversationId, user_id as userId, `role`, content, status, model, prompt_tokens as promptTokens,
+               completion_tokens as completionTokens, ttft_ms as ttftMs, finish_reason as finishReason, trace_id as traceId, client_msg_id as clientMsgId, created_time as createdTime
+        from ai_message
+        where user_id = #{userId}
+        and id &lt; #{regenerateMessageId}
+        and conversation_id = #{conversationId}
+        and role = 'user'
+        order by id desc
+        limit 1
+    </select>
+    <select id="selectOwnedAssistant" resultType="com.shortvideo.pojo.entity.ai.AiConversation">
+        select id, conversation_id as conversationId, user_id as userId, `role`, content, status, model, prompt_tokens as promptTokens,
+               completion_tokens as completionTokens, ttft_ms as ttftMs, finish_reason as finishReason, trace_id as traceId, client_msg_id as clientMsgId, created_time as createdTime
+        from ai_message
+        where user_id = #{userId}
+        and id = #{messageId}
+        and conversation_id = #{conversationId}
+        and `role` = 'assistant'
+    </select>
+    <select id="selectRecentBefore" resultType="com.shortvideo.pojo.entity.ai.AiMessage">
+        select id, conversation_id as conversationId, user_id as userId, `role`, content, status, model,
+               prompt_tokens as promptTokens, completion_tokens as completionTokens,
+               ttft_ms as ttftMs, finish_reason as finishReason, trace_id as traceId,
+               client_msg_id as clientMsgId, created_time as createdTime
+        from ai_message
+        where conversation_id = #{conversationId}
+        and id &lt; #{beforeId}
+        order by id desc
+        limit #{historyLimit}
+    </select>
+    <select id="selectAfter" resultType="com.shortvideo.pojo.entity.ai.AiMessage">
+        select id, conversation_id as conversationId, user_id as userId, `role`, content, status, model,
+               prompt_tokens as promptTokens, completion_tokens as completionTokens,
+               ttft_ms as ttftMs, finish_reason as finishReason, trace_id as traceId,
+               client_msg_id as clientMsgId, created_time as createdTime
+        from ai_message
+        where conversation_id = #{conversationId}
+        and id &gt; #{afterId}
+        order by id asc
+        limit #{limit}
+    </select>
+    <select id="countMessages" resultType="java.lang.Integer">
+        select count(*) from ai_message
+        where user_id = #{userId}
+        and conversation_id = #{conversationId}
+        and status = 'DONE'
+        and `role` in ('user', 'assistant')
+        <if test="coveredUntilId != null">
+            and id &gt; #{coveredUntilId}
+        </if>
+    </select>
+</mapper>

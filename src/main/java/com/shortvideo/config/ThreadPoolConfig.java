@@ -24,7 +24,7 @@ public class ThreadPoolConfig {
                     public Thread newThread(Runnable r) {
                         Thread t = new Thread(r);
                         t.setName("dashboard-pool-" + count.getAndIncrement());
-                        t.setDaemon(false);
+                        t.setDaemon(false); // 非守护线程 JVM 退出时，这些线程不会自动结束，可能阻止应用关闭。一般业务线程池用非守护没问题，但要注意优雅关闭
                         return t;
                     }
                 },

@@ -113,6 +113,9 @@ public interface VideoMapper {
     //根据时间获取最新通过的视频id列表
     Collection<Long> selectFreshCandidateIds(int recallFresh);
 
+    // 热榜召回降级用：Redis 的 feed:hot 不可用时，直接从数据库按热度排一批 id
+    Collection<Long> selectHotCandidateIds(int limit);
+
     //根据视频id获取轻量视频信息
     List<RecommendCandidateVO> selectCandidatesByIds(@Param("candidateIds") ArrayList<Long> longs);
 

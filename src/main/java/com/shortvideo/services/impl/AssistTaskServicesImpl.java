@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shortvideo.config.RabbitMQConfig;
 import com.shortvideo.mapper.AssistTaskMapper;
 import com.shortvideo.pojo.dto.ai.AiAssistMessageDTO;
-import com.shortvideo.pojo.entity.AssistTask;
+import com.shortvideo.pojo.entity.ai.AssistTask;
 import com.shortvideo.services.AssistTaskServices;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -69,9 +69,5 @@ public class AssistTaskServicesImpl implements AssistTaskServices {
         rabbitTemplate.convertAndSend(RabbitMQConfig.AI_TITLE_EXCHANGE,
                 RabbitMQConfig.AI_TITLE_ROUTING_KEY,
                 new AiAssistMessageDTO(taskId, task.getVideoUrl(), task.getUserId()));
-
-
-
-
     }
 }

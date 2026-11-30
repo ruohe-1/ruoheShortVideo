@@ -2,6 +2,7 @@ package com.shortvideo.mapper;
 
 
 import com.shortvideo.pojo.vo.ai.AiAuditVO;
+import com.shortvideo.pojo.vo.ai.VideoKnowledgeVO;
 import com.shortvideo.pojo.vo.internal.ReportVO;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -30,4 +31,7 @@ public interface InternalMapper {
     List<AiAuditVO> getAiAuditVOByVideoIds(List<Long> videoIds);
     //根据视频id获取ai审核信息
     AiAuditVO getAiAuditVOByVideoId(Long videoId);
+
+    // 根据视频id获取视频知识信息
+    VideoKnowledgeVO selectVideoKnowledge(Long videoId);
 }

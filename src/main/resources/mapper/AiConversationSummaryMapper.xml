@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shortvideo.mapper.AiConversationSummaryMapper">
+    <insert id="upsert" parameterType="com.shortvideo.pojo.entity.ai.AiConversationSummary">
+        insert into ai_conversation_summary (conversation_id, user_id, summary, covered_until_id)
+        values (#{conversationId}, #{userId}, #{summary}, #{coveredUntilId}) as new
+        on duplicate key update
+                             summary = new.summary,
+                             covered_until_id = new.covered_until_id
+    </insert>
+
+    <delete id="deleteByConversation">
+        delete from ai_conversation_summary
+        where conversation_id = #{conversationId}
+          and user_id = #{userId}
+    </delete>
+
+    <select id="selectByConversation" resultType="com.shortvideo.pojo.entity.ai.AiConversationSummary">
+        select  conversation_id as conversationId,
+                user_id as userId,
+                summary,
+                covered_until_id as coveredUntilId,
+                updated_time as updatedTime
+        from ai_conversation_summary
+        where conversation_id = #{conversationId}
+        and user_id = #{userId}
+    </select>
+    <select id="selectRecentByUserId" resultType="com.shortvideo.pojo.entity.ai.AiConversationSummary">
+        select conversation_id as conversationId,
+                user_id as userId,
+                summary,
+                covered_until_id as coveredUntilId,
+                updated_time as updatedTime
+        from ai_conversation_summary
+        where user_id = #{userId} and summary is not null and summary &lt;&gt; ''
+        order by updated_time desc
+        limit #{limit}
+    </select>
+    <select id="countAll" resultType="java.lang.Integer">
+        select count(*) from ai_conversation_summary
+        <where>
+            <if test="userId != null">user_id = #{userId}</if>
+        </where>
+    </select>
+
+</mapper>

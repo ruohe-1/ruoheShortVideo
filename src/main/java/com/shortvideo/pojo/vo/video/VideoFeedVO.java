@@ -23,5 +23,6 @@ public class VideoFeedVO {
     private Boolean isFollowed;
     private Long commentCount;
     private Long shareCount;
+    private Long playCount;
     private LocalDateTime createdTime;
 }
