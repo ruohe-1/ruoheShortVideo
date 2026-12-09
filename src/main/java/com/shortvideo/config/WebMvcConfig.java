@@ -46,7 +46,9 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         "/api/video/search",
                         "/api/social/comment/list/**",
                         "/api/search/suggest",
-                        "/api/search/hot"
+                        "/api/search/hot",
+                        "/api/user/refresh", // 刷新令牌
+                        "/api/user/logout"
                 );
     }
 

@@ -3,10 +3,12 @@ package com.shortvideo.controller;
 
 import com.shortvideo.common.Result;
 import com.shortvideo.pojo.dto.user.LoginDTO;
+import com.shortvideo.pojo.dto.user.RefreshTokenDTO;
 import com.shortvideo.pojo.dto.user.RegisterDTO;
 import com.shortvideo.pojo.dto.user.UpdateProfileDTO;
 import com.shortvideo.pojo.vo.CursorPageVO;
 import com.shortvideo.pojo.vo.user.*;
+import com.shortvideo.services.TokenServices;
 import com.shortvideo.services.UserServices;
 import com.shortvideo.util.CurrentHolderUtil;
 import com.shortvideo.util.IpUtils;
@@ -25,6 +27,8 @@ public class UserController {
 
     @Autowired
     private UserServices userServices;
+    @Autowired
+    private TokenServices tokenServices;
     //发送验证码功能(开发环境直接返回前端)
     @PostMapping("/sendCode")
     public Result<String> sendCode(@RequestBody RegisterDTO registerDTO) {
@@ -57,6 +61,24 @@ public class UserController {
             return Result.error(400,"账号或密码错误");
         }
         return Result.success(loginVO);
+    }
+    // 双Token方案
+    // 刷新accessToken 刷新有效期
+    @PostMapping("/refresh")
+    public Result<LoginVO> refresh(@RequestBody RefreshTokenDTO refreshTokenDTO){
+        if(refreshTokenDTO == null || refreshTokenDTO.getRefreshToken() == null || refreshTokenDTO.getRefreshToken().isBlank()){
+            return Result.error(400,"刷新令牌为空");
+        }
+        return Result.success(tokenServices.refresh(refreshTokenDTO.getRefreshToken()));
+    }
+
+    // 登出功能
+    @PostMapping("/logout")
+    public Result<String> logout(@RequestBody(required = false) RefreshTokenDTO refreshTokenDTO){
+        if(refreshTokenDTO != null && refreshTokenDTO.getRefreshToken() != null){
+            tokenServices.revoke(refreshTokenDTO.getRefreshToken());
+        }
+        return Result.success("已退出登录");
     }
 
     //获取当前用户信息

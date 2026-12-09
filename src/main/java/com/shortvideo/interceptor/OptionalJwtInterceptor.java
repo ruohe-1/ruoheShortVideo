@@ -2,6 +2,7 @@ package com.shortvideo.interceptor;
 
 import com.shortvideo.util.CurrentHolderUtil;
 import com.shortvideo.util.JwtUtil;
+import io.jsonwebtoken.Claims;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.stereotype.Component;
@@ -31,7 +32,10 @@ public class OptionalJwtInterceptor implements HandlerInterceptor {
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
             String token = authHeader.substring(7);
             if (jwtUtil.validateToken(token)) {
-                CurrentHolderUtil.setCurrent(jwtUtil.getUserIdFromToken(token));
+                Claims claims = jwtUtil.parseToken(token);
+                if(JwtUtil.TYPE_ACCESS.equals(claims.get("type"))){
+                    CurrentHolderUtil.setCurrent(Long.parseLong(claims.getSubject()));
+                }
             }
         }
         // 无论是否登录，都放行

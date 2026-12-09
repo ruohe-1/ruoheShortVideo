@@ -2,6 +2,7 @@ package com.shortvideo.interceptor;
 
 import com.shortvideo.util.JwtUtil;
 import com.shortvideo.util.RedisCacheUtil;
+import io.jsonwebtoken.Claims;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.stereotype.Component;
@@ -35,6 +36,18 @@ public class JwtInterceptor implements HandlerInterceptor {
 
         String token = authHeader.substring(7);
         if (!jwtUtil.validateToken(token)) {
+            response.setStatus(401);
+            return false;
+        }
+        Claims claims;
+        try {
+            claims = jwtUtil.parseToken(token);
+        }catch (Exception e){
+            response.setStatus(401);
+            return false;
+        }
+        // 只认 accessToken：refreshToken 只能拿去 /api/user/refresh 换新的
+        if(!JwtUtil.TYPE_ACCESS.equals(jwtUtil.getType(claims))){
             response.setStatus(401);
             return false;
         }

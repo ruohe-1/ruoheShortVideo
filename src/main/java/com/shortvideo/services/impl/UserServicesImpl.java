@@ -12,6 +12,7 @@ import com.shortvideo.pojo.entity.UserLow;
 import com.shortvideo.pojo.vo.*;
 import com.shortvideo.pojo.vo.user.*;
 import com.shortvideo.pojo.vo.video.VideoCardVO;
+import com.shortvideo.services.TokenServices;
 import com.shortvideo.services.UserServices;
 import com.shortvideo.util.*;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -51,6 +52,8 @@ public class UserServicesImpl implements UserServices {
     private FollowMapper followMapper;
     @Autowired
     private AliyunOSSperator aliyunOSSperator;
+    @Autowired
+    private TokenServices tokenServices;
     @Transactional
     @Override
     public LoginVO register(RegisterDTO registerDTO,String ip) {
@@ -90,11 +93,18 @@ public class UserServicesImpl implements UserServices {
         //先写死 后续部署配置好nginx配置即可
         userLowInfo.setLastLoginIp(ip);
         userMapper.insertRegisterLow(userLowInfo);
+
+        // 组装双token access 短命（每个请求带），refresh 长命（只用来续期）
+        String accessToken = jwtUtil.generateAccessToken(userHigh.getId(), userHigh.getUsername());
+        String refreshToken = tokenServices.createRefreshToken(userHigh.getId(), userHigh.getUsername());
         String token = jwtUtil.generateToken(userHigh.getId(), userHigh.getUsername());
         //封装返回信息
         LoginVO loginVO = new LoginVO();
         loginVO.setUserId(userHigh.getId());
-        loginVO.setToken(token);
+        loginVO.setToken(token); // 老字段，兼容旧前端
+        loginVO.setAccessToken(accessToken);
+        loginVO.setRefreshToken(refreshToken);
+        loginVO.setExpiresIn(jwtUtil.getAccessExpiration());
         loginVO.setRole(userHigh.getRole());
         loginVO.setNickname(userHigh.getNickname());
         loginVO.setAvatarUrl(userHigh.getAvatarUrl());
@@ -193,10 +203,15 @@ public class UserServicesImpl implements UserServices {
         if (!ok) {
             return null;
         }
-        //生成token
+        //生成token 改为双token方案 accesstoken + refreshtoken
+        String accessToken = jwtUtil.generateAccessToken(userId, loginDTO.getAccount());
+        String refreshToken = tokenServices.createRefreshToken(userId, loginDTO.getAccount());
         String token = jwtUtil.generateToken(userId, loginDTO.getAccount());
         loginVO.setUserId(userId);
         loginVO.setToken(token);
+        loginVO.setAccessToken(accessToken);
+        loginVO.setRefreshToken(refreshToken);
+        loginVO.setExpiresIn(jwtUtil.getAccessExpiration());
         loginVO.setRole(userHigh.getRole());
         loginVO.setNickname(userHigh.getNickname());
         loginVO.setAvatarUrl(userHigh.getAvatarUrl());
