@@ -36,6 +36,10 @@ public class RabbitMQConfig {
     public static final String AI_PROFILE_EXCHANGE = "ai.profile.exchange";
     public static final String AI_PROFILE_QUEUE = "ai.profile.queue";
     public static final String AI_PROFILE_ROUTING_KEY = "ai.profile";
+    // 弹幕异步落库
+    public static final String DANMAKU_EXCHANGE = "danmaku.exchange";
+    public static final String DANMAKU_QUEUE = "danmaku.queue";
+    public static final String DANMAKU_ROUTING_KEY = "danmaku.send";
 
     // 群消息交换机
     @Bean
@@ -173,5 +177,22 @@ public class RabbitMQConfig {
         return BindingBuilder.bind(aiProfileQueue)
                 .to(aiProfileExchange)
                 .with(AI_PROFILE_ROUTING_KEY);
+    }
+    // 弹幕异步落库交换机
+    @Bean
+    public DirectExchange danmakuExchange(){
+        return new DirectExchange(DANMAKU_EXCHANGE,true,false);
+    }
+    // 弹幕异步落库队列
+    @Bean
+    public Queue danmakuQueue() {
+        return new Queue(DANMAKU_QUEUE, true);
+    }
+    // 弹幕异步落库绑定
+    @Bean
+    public Binding danmakuBinding(Queue danmakuQueue, DirectExchange danmakuExchange){
+        return BindingBuilder.bind(danmakuQueue)
+                .to(danmakuExchange)
+                .with(DANMAKU_ROUTING_KEY);
     }
 }

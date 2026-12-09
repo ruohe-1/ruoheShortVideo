@@ -125,6 +125,12 @@
             <groupId>org.springframework.security</groupId>
             <artifactId>spring-security-crypto</artifactId>
         </dependency>
+
+        <!-- STOMP Relay 需要 Reactor Netty 的 TcpClient；版本由 Spring Boot BOM 管，不用写 version -->
+        <dependency>
+            <groupId>io.projectreactor.netty</groupId>
+            <artifactId>reactor-netty</artifactId>
+        </dependency>
     </dependencies>
 
 

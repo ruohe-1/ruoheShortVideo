@@ -53,4 +53,10 @@ public interface AssistTaskMapper
 """
     )
     AssistTask selectByVideoId(@Param("videoId") Long videoId);
+
+    // 更新任务进度如果任务状态是RUNNING
+    int updateProgressIfRunning(@Param("taskId") String taskId,@Param("progress") int progress,@Param("msg") String msg);
+
+    // 标记任务为处理中
+    void markProcessing(String taskId);
 }

@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Mapper
@@ -51,4 +52,10 @@ public interface AiMessageMapper {
 
     // 给每条消息打反馈
     int updateFeedback(@Param("messageId") Long messageId, @Param("userId") Long userId, @Param("feedback") Integer feedback, @Param("reason") String reason);
+
+    // 标记 stale 消息为失败
+    int failStale(@Param("localDateTime") LocalDateTime localDateTime);
+
+    // 根据消息ID查询前一条用户消息
+    AiMessage selectQuestionBefore(Long messageId);
 }

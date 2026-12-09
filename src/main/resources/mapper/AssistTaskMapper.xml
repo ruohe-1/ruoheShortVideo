@@ -76,4 +76,20 @@
             finished_time = null
         where task_id = #{taskId}
     </update>
+    <update id="updateProgressIfRunning">
+        update assist_task
+        set progress = greatest(#{progress},progress),
+            progress_msg = case when progress &lt; #{progress} then #{msg} else progress_msg end,
+            updated_time = now()
+        where task_id = #{taskId}
+        and `status` = 'PROCESSING'
+    </update>
+    <update id="markProcessing">
+        update assist_task
+        set `status` = 'PROCESSING',
+            progress_msg = '正在处理',
+            updated_time = now()
+        where task_id = #{taskId}
+          and `status` = 'PENDING'
+    </update>
 </mapper>

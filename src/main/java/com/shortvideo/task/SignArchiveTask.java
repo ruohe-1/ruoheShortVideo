@@ -1,6 +1,7 @@
 package com.shortvideo.task;
 
 
+import com.shortvideo.governance.ScheduledLocker;
 import com.shortvideo.mapper.SignRecordMapper;
 import com.shortvideo.pojo.entity.SignRecord;
 import lombok.extern.slf4j.Slf4j;
@@ -12,6 +13,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import com.shortvideo.util.RedisConstants;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -28,9 +30,15 @@ public class SignArchiveTask {
     private StringRedisTemplate stringRedisTemplate;
     @Autowired
     private SignRecordMapper signRecordMapper;
+    @Autowired
+    private ScheduledLocker scheduledLocker;
 
     @Scheduled(cron = "0 0 2 * * ?")
     public void archiveYesterdaySign(){
+       scheduledLocker.runOnce("archiveYesterdaySign", Duration.ofMinutes(30), this::doRefresh1);
+    }
+
+    private void doRefresh1() {
         LocalDateTime yesterday = LocalDateTime.now().minusDays(1);//拿到昨天的时间
         String month = yesterday.format(DateTimeFormatter.ofPattern("yyyyMM"));
         int dayOffset = yesterday.getDayOfMonth()-1;//拿到偏移量
@@ -62,6 +70,7 @@ public class SignArchiveTask {
             log.info("批量插入签到数据：{}", records.size());
         }
     }
+
     /**
      * 每月2号凌晨3点，把"上个月整月"的签到数据补全归档
      * 兜底场景：某些天"昨日归档"任务漏跑（服务器重启/停机），这些天的数据会
@@ -70,7 +79,13 @@ public class SignArchiveTask {
      * 注意：上个月的所有天都必然 <= 昨天，属于"安全区"，可以放心整月归档。
      */
     @Scheduled(cron = "0 0 3 2 * ?")// 每月2号凌晨3点执行
-    public void archiveLastMonthSign() {
+    public void refresh(){
+        scheduledLocker.runOnce("archiveLastMonthSign", Duration.ofHours(30), this::archiveLastMonthSign);
+    }
+
+
+
+    private void archiveLastMonthSign() {
         LocalDate lastMonth = LocalDate.now().minusMonths(1);
         String month = lastMonth.format(DateTimeFormatter.ofPattern("yyyyMM"));
         //计算那个月有多少天

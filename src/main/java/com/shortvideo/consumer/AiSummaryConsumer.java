@@ -1,6 +1,7 @@
 package com.shortvideo.consumer;
 
 
+import com.rabbitmq.client.Channel;
 import com.shortvideo.client.PythonMemoryClient;
 import com.shortvideo.config.RabbitMQConfig;
 import com.shortvideo.mapper.AiConversationSummaryMapper;
@@ -13,9 +14,12 @@ import com.shortvideo.pojo.entity.ai.AiConversationSummary;
 import com.shortvideo.pojo.entity.ai.AiMessage;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import org.springframework.amqp.support.AmqpHeaders;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.stereotype.Component;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -39,7 +43,7 @@ public class AiSummaryConsumer {
     private AiProfileProducer aiProfileProducer;
     //concurrency = "1"：同一个会话的摘要串行更新，水位线不会被两个线程来回覆盖
     @RabbitListener(queues = RabbitMQConfig.AI_SUMMARY_QUEUE,concurrency = "1")
-    public void onMessage(AiSummaryEvent event){
+    public void onMessage(AiSummaryEvent event, Channel channel, @Header(AmqpHeaders.DELIVERY_TAG) Long deliveryTag) throws IOException {
         Long conversationId = event.getConversationId();
         Long userId = event.getUserId();
         try {
@@ -88,11 +92,14 @@ public class AiSummaryConsumer {
             aiProfileProducer.profile(userId);
             log.info("[memory] 摘要更新 conversation={} coveredUntil={} 新摘要 {} 字",
                     conversationId, newWatermark, summary.length());
+            channel.basicAck(deliveryTag, false);
         }catch (Exception e){
             // 摘要失败不影响任何用户可见功能：水位线没动，下一轮会重来
             // 摘要失败不影响任何用户可见功能：水位线没动，下一轮会重来
             // 打完整异常，不要只打 getMessage()，否则 SocketTimeoutException 这类根因会被吞掉
+            channel.basicNack(deliveryTag, false, false);
             log.warn("[memory] 摘要更新失败 conversation={}", conversationId, e);
+
         }
     }
 

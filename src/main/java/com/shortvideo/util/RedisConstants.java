@@ -50,4 +50,17 @@ public class RedisConstants {
     public static final String AI_CHAT_LOCK_PREFIX = "ai:chat:lock:";
     //AI助手：会话热窗口(list 最近20条原文带ID)
     public static final String AI_MEM_WINDOW_PREFIX = "ai:mem:win:";
+
+    // AI 文案任务进度
+    public static final String AI_TASK_STREAM_PREFIX = "ai:task:stream:";
+
+    // AI回答事件流：
+    public static final String AI_STREAM_PREFIX = "ai:stream:";
+    // 某个事件流的自增序号
+    public static final String AI_STREAM_SEQ_PREFIX = "ai:stream:seq:";
+    // 分片上传会话 hash：video:upload:sess:{uploadId}
+    public static final String UPLOAD_SESS_PREFIX = "video:upload:sess:";
+
+    // 双token refreshToken白名单
+    public static final String AUTH_REFRESH_PREFIX = "auth:rt:";
 }

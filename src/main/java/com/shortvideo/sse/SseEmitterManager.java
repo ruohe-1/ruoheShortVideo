@@ -14,7 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class SseEmitterManager {
 
     private final Map<String, SseEmitter> sseEmitters = new ConcurrentHashMap<>();
-    // todo 多实例时候改为redis pub/sub
+    // todo 多实例时候改为redis pub/sub 已改为redis stream
     // 创建或替换 emitter
     public SseEmitter create(String taskId){
         SseEmitter emitter = new SseEmitter(0L); // 0L 表示永不超时
@@ -77,7 +77,7 @@ public class SseEmitterManager {
     }
 
     // 心跳保活 防止中间层掐连接+探测死连接
-    @Scheduled(fixedRate = 15000)
+//    @Scheduled(fixedRate = 15000)
     public void heartbeat(){
         sseEmitters.forEach((taskId, emitter) -> {
             try {

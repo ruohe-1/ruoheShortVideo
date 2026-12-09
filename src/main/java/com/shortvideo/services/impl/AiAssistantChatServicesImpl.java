@@ -20,6 +20,7 @@ import com.shortvideo.pojo.vo.ai.AiConversationVO;
 import com.shortvideo.pojo.vo.ai.AiMemoryVO;
 import com.shortvideo.pojo.vo.ai.AiMessageVO;
 import com.shortvideo.services.AiAssistantChatServices;
+import com.shortvideo.sse.SseSink;
 import com.shortvideo.util.RedisConstants;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -88,7 +89,7 @@ public class AiAssistantChatServicesImpl implements AiAssistantChatServices {
     // 处理一次流式对话
     //这里不加事务 因为流会持续几十秒 事务会一直占着数据库连接 不释放 改为各自提交就好
     @Override
-    public void streamChat(AssistantChatRequestDTO req, Long userId, OutputStream outputStream) throws IOException {
+    public void streamChat(AssistantChatRequestDTO req, Long userId, SseSink sseSink) throws IOException {
         String clientMsgId = trimToNull(req.getClientMsgId());
         if(clientMsgId != null && clientMsgId.length() > 40){
             clientMsgId = clientMsgId.substring(0, 40);
@@ -97,7 +98,7 @@ public class AiAssistantChatServicesImpl implements AiAssistantChatServices {
         if(clientMsgId != null){
             AiMessage old = aiMessageMapper.selectByClientMsgId(userId, clientMsgId);
             if(old != null){ //有重复信息
-                writeSse(outputStream,"error", Map.of(
+                writeSse(sseSink,"error", Map.of(
                         "code","DUPLICATE",
                         "message","这条消息已经发送过了"
                 ));
@@ -109,7 +110,7 @@ public class AiAssistantChatServicesImpl implements AiAssistantChatServices {
         if(req.getConversationId() != null){
             conversation = aiConversationMapper.selectOwned(req.getConversationId(),userId);
             if(conversation == null){ //3. 会话不存在 / 已删除 / 是别人的，都当成同一种错误，不泄露存在性
-                writeSse(outputStream,"error",Map.of(
+                writeSse(sseSink,"error",Map.of(
                         "code","NO_CONVERSATION",
                         "message","会话不存在或不属于你"
                 ));
@@ -151,7 +152,7 @@ public class AiAssistantChatServicesImpl implements AiAssistantChatServices {
         }catch (DuplicateKeyException e){
             // 并发下两个请求同时通过上面的查询，唯一键兜底
             // todo 这里可以做redis处理 高并发下，这里存在“查不到但插入时冲突”的并发问题，所以依然要配合唯一索引兜
-            writeSse(outputStream,"error",Map.of(
+            writeSse(sseSink,"error",Map.of(
                     "code","DUPLICATE",
                     "message","这条消息已经发送过了"
             ));
@@ -196,7 +197,7 @@ public class AiAssistantChatServicesImpl implements AiAssistantChatServices {
         try {
             //熔断闸门：python连接失败3此后后这里直接短路 不然用户要干等 120 秒的 request-timeout 才看到"失败"
             if(!circuitBreaker.allow(CircuitBreaker.PYTHON_AI)){
-                writeSse(outputStream, "error", Map.of(
+                writeSse(sseSink, "error", Map.of(
                         "code", "DEGRADED",
                         "message", "Python AI正在恢复中,请稍后再试"
                 ));
@@ -206,9 +207,9 @@ public class AiAssistantChatServicesImpl implements AiAssistantChatServices {
                 Map<String,Object> meta = new HashMap<>();
                 meta.put("conversationId",conversation.getId());
                 meta.put("messageId",assistantMessage.getId()); // 前端拿它继续重试同一条
-                writeSse(outputStream,"meta",meta);
+                writeSse(sseSink,"meta",meta);
                 //10. 边转发边解析
-                aiAssistantClient.streamTo(req,outputStream,(event,data) ->{
+                aiAssistantClient.streamTo(req,sseSink,(event,data) ->{
                     // 回调函数 收到东西执行
                     gotEvent.set(true);
                     JsonNode node = readJson(data); // 解析json转对象
@@ -318,11 +319,14 @@ public class AiAssistantChatServicesImpl implements AiAssistantChatServices {
     }
 
     // java端手写sse 回传自己的meta 跟前置校验失败的error
-    private void writeSse(OutputStream outputStream, String event, Map<String, Object> meta1) throws IOException {
-        String json = objectMapper.writeValueAsString(meta1);
-        outputStream.write(("event: " + event + "\ndata: " + json + "\n\n")
-                .getBytes(StandardCharsets.UTF_8));
-        outputStream.flush();
+//    private void writeSse(OutputStream outputStream, String event, Map<String, Object> meta1) throws IOException {
+//        String json = objectMapper.writeValueAsString(meta1);
+//        outputStream.write(("event: " + event + "\ndata: " + json + "\n\n")
+//                .getBytes(StandardCharsets.UTF_8));
+//        outputStream.flush();
+//    }
+    private void writeSse(SseSink sseSink, String event, Map<String, Object> meta1) throws IOException {
+        sseSink.send(event, meta1);
     }
 
     // 保存AI结果
@@ -452,13 +456,13 @@ public class AiAssistantChatServicesImpl implements AiAssistantChatServices {
 
     // 重新生成
     @Override
-    public void regenerate(RegenerateDTO regenerateDTO, OutputStream outputStream) throws IOException {
+    public void regenerate(RegenerateDTO regenerateDTO, SseSink sseSink) throws IOException {
         Long userId = regenerateDTO.getUserId();
         Long conversationId = regenerateDTO.getConversationId();
         Long messageId = regenerateDTO.getRegenerateMessageId();
         //1. 判断会话是否存在
         if(conversationId == null || messageId == null){
-            writeSse(outputStream,"error", Map.of(
+            writeSse(sseSink,"error", Map.of(
                     "code","BAD_REQUEST",
                     "message","参数不完整"
             ));
@@ -466,7 +470,7 @@ public class AiAssistantChatServicesImpl implements AiAssistantChatServices {
         }
         AiConversation conversation = aiMessageMapper.selectOwnedAssistant(messageId, userId, conversationId);
         if(conversation == null){
-            writeSse(outputStream,"error", Map.of(
+            writeSse(sseSink,"error", Map.of(
                     "code","NOEXIST",
                     "message","消息不存在"
             ));
@@ -520,8 +524,8 @@ public class AiAssistantChatServicesImpl implements AiAssistantChatServices {
             Map<String,Object> map = new HashMap<>();
             map.put("conversationId",conversation.getId());
             map.put("messageId",messageId); // 前端拿它继续重试同一条
-            writeSse(outputStream, "meta", map);
-            aiAssistantClient.streamTo(req, outputStream, (event, data) -> {
+            writeSse(sseSink, "meta", map);
+            aiAssistantClient.streamTo(req, sseSink, (event, data) -> {
                 //1. 先设置信号
                 gotEvent.set(true);
                 JsonNode node = readJson(data);
@@ -641,8 +645,8 @@ public class AiAssistantChatServicesImpl implements AiAssistantChatServices {
     // 用户反馈
     @Transactional
     @Override
-    public boolean feedback(Long userId, Long messageId, Integer feedback, String feedbackReason) {
-        if(userId == null || messageId == null || feedback == null){
+    public boolean feedback(Long userId, Long messageId, Integer feedback, String feedbackReason,Long conversationId) {
+        if(userId == null || messageId == null || feedback == null || conversationId == null){
             return false;
         }
         if(feedback != -1 && feedback != 1 && feedback != 0){
@@ -657,6 +661,13 @@ public class AiAssistantChatServicesImpl implements AiAssistantChatServices {
         // 这两句只影响"下一次生成时注入与否"，不会改画像正文
         if(feedback == -1){
             aiUserProfileMapper.adjustConfidence(userId, -0.05);
+            // todo 这边得同步调清空那一条语义缓存
+            AiMessage question = aiMessageMapper.selectQuestionBefore(messageId);
+            if(question != null  && question.getContent() != null )
+            {
+                String invalidate = aiAssistantClient.invalidate(userId, question.getContent());
+                log.info("[feedback] 删除语义缓存: {} {}", invalidate, question.getContent());
+            }
         }else if (feedback == 1){
             aiUserProfileMapper.adjustConfidence(userId, 0.02);
         }

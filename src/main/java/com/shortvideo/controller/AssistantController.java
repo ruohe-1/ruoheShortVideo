@@ -1,6 +1,7 @@
 package com.shortvideo.controller;
 
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shortvideo.annotation.PunishCheck;
 import com.shortvideo.client.AiAssistantClient;
 import com.shortvideo.common.Result;
@@ -12,11 +13,15 @@ import com.shortvideo.pojo.vo.ai.AiMemoryVO;
 import com.shortvideo.pojo.vo.ai.AiMessageVO;
 import com.shortvideo.pojo.vo.ai.AiUsageVO;
 import com.shortvideo.services.AiAssistantChatServices;
+import com.shortvideo.sse.DirectSseSink;
+import com.shortvideo.sse.SseBus;
 import com.shortvideo.util.CurrentHolderUtil;
 import com.shortvideo.util.RedisConstants;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -25,10 +30,13 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
 
 // AI助手控制器
 @RestController
@@ -49,6 +57,13 @@ public class AssistantController {
     private CircuitBreaker circuitBreaker;
     @Autowired
     private RedisHealth redisHealth;
+    @Autowired
+    @Qualifier("aiChatExecutor")          // 必须写 bean 名，否则和另外两个线程池冲突
+    private ExecutorService aiChatExecutor;
+    @Autowired
+    private SseBus sseBus;
+    @Autowired
+    private ObjectMapper objectMapper;
 
     @Value("${ai.chat.bucket-capacity:5}")
     private int bucketCapacity;
@@ -57,6 +72,9 @@ public class AssistantController {
     // 并发锁 TTL：必须大于 spring.mvc.async.request-timeout（120s）
     @Value("${ai.chat.lock-seconds:180}")
     private long lockSeconds;
+    @Value("${ai.stream.mode:bus}")
+    private String streamMode;
+
 
 
     // invoke
@@ -93,7 +111,8 @@ public class AssistantController {
 //    客户端断开时 Tomcat 会直接抛 IOException，天然就能中断。
     @PostMapping(value = "/chat/stream",produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public ResponseEntity<StreamingResponseBody> chatStream(
-            @RequestBody @Valid AssistantChatRequestDTO req
+            @RequestBody @Valid AssistantChatRequestDTO req,
+            HttpServletRequest request
     ){
         Long userId = CurrentHolderUtil.getCurrent();
         if(userId == null){
@@ -124,19 +143,147 @@ public class AssistantController {
 //            req.setHistory(req.getHistory().subList(history.size() -10, history.size()));
 //        }
         // 改为了从数据库读取历史消息而不是前端传过来的，所以这里不需要截断
-        StreamingResponseBody body = outputStream -> {
-            try {
-//                aiAssistantClient.streamTo(req, outputStream);
-                aiAssistantChatServices.streamChat(req,userId,outputStream);
-            }catch (IOException e) {
-                // 用户点"停止生成"或关页面也会走到这里，属于正常现象，用 debug 级别
-                log.debug("AI 流结束: {}", e.getMessage());
+//        StreamingResponseBody body = outputStream -> {
+//            try {
+////                aiAssistantClient.streamTo(req, outputStream);
+//                aiAssistantChatServices.streamChat(req,userId,outputStream);
+//            }catch (IOException e) {
+//                // 用户点"停止生成"或关页面也会走到这里，属于正常现象，用 debug 级别
+//                log.debug("AI 流结束: {}", e.getMessage());
+//            }finally {
+//                // 正常结束 / 点停止 / 异常，都要还锁
+//                redisLock.unlock(lockKey, lockToken);
+//            }
+//        };
+//
+//        return ResponseEntity.ok()
+//                .contentType(MediaType.TEXT_EVENT_STREAM)
+//                .header(HttpHeaders.CACHE_CONTROL, "no-cache")
+//                .header("X-Accel-Buffering", "no")// // 防中间层缓冲
+//                .body(body);
+
+        //todo 多实例扇出改造后
+        // 开关 出问题先切 local，行为退回单机，一行配置的事
+        if("local".equalsIgnoreCase(streamMode)){
+            return sseResponse( out -> {
+                try{
+                    aiAssistantChatServices.streamChat(req,userId,new DirectSseSink(out,objectMapper));
+                }catch (Exception e){
+                    log.debug("[ai] 流式结束（local）{}", e.getMessage());
+                }finally {
+                    redisLock.unlock(lockKey, lockToken);
+                }
+            });
+        }
+        // bus模式 生成丢线程池，HTTP 响应立刻转成订阅者
+        String key = streamKey(userId,req.getClientMsgId());
+        aiChatExecutor.execute(() -> {
+            try{
+                aiAssistantChatServices.streamChat(req,userId,sseBus.sink(key));
+            }catch (Exception e){
+                log.warn("[ai] 生成失败 key={}", key, e);
             }finally {
-                // 正常结束 / 点停止 / 异常，都要还锁
-                redisLock.unlock(lockKey, lockToken);
+                redisLock.unlock(lockKey, lockToken);   // 锁在生成线程里释放
+                sseBus.finish(key);
+            }
+        });
+        return attach(key,0);
+    }
+
+    //断点续传 浏览器带上最后收到的序号重新接上
+    @GetMapping("/chat/stream/{clientMsgId}")
+    public ResponseEntity<StreamingResponseBody> attachStream(
+            @PathVariable String clientMsgId,
+            @RequestParam(required = false, defaultValue = "0") long from,
+            HttpServletRequest request
+    ){
+        Long userId = CurrentHolderUtil.getCurrent();
+        if (userId == null) return tooMany("用户未登录");
+        return attach(streamKey(userId,clientMsgId),from);
+
+    }
+
+
+    //
+    private ResponseEntity<StreamingResponseBody> attach(String key, long from) {
+        StreamingResponseBody body = out -> {
+            long sent = Math.max(from,0);
+            String lastId = sent > 0 ? sent + "-0" : "0-0";//续传时直接从 "<seq>-0" 起读，一条历史都不用扫
+//            int idle = 0;
+            long deadline = System.currentTimeMillis() + 5 * 60_000;   // 最多挂 5 分钟
+            long lastEventAt = System.currentTimeMillis();
+            int tick = 0;
+            try{
+                while(System.currentTimeMillis() < deadline){
+                    List<SseBus.Entry> batch;
+                    try {
+                        batch = sseBus.read(key, lastId);
+                    } catch (Exception e) {
+                        // 双保险：read 内部已兜过，这里再兜一次，保证循环不会因为异常空转
+                        log.warn("[ai] attach 读取异常 key={}", key, e);
+                        batch = List.of();
+                    }
+                    if(batch.isEmpty()){
+                        // 200ms 一次短轮询；不要空转，一定要 sleep 让出 CPU
+                        try {
+                            Thread.sleep(200);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            return;
+                        }
+                        // 每 5 秒补一个注释行当心跳，防止 Nginx / 浏览器把静默连接掐掉
+                        if (++ tick % 25 == 0) {
+                            out.write(": ping\n\n".getBytes(StandardCharsets.UTF_8));// 保活，防 Nginx 掐连
+                            out.flush();
+                        }
+                        if (System.currentTimeMillis() - lastEventAt > 45_000) {
+                            writeSseRaw(out, ++sent, "error",
+                                    "{\"code\":\"INTERRUPTED\",\"message\":\"回答中断了，请重新提问\"}");
+                            return;
+                        }
+//                        if(++idle >= 3){ // 45 秒一个事件都没有 → 收尾
+//                            writeSseRaw(out, ++sent, "error",
+//                                    "{\"code\":\"INTERRUPTED\",\"message\":\"回答中断了，请重新提问\"}");
+//                            return;
+//                        }
+                        continue;
+                    }
+//                    idle = 0;
+                    for(SseBus.Entry entry : batch){
+                        lastId = entry.redisId();
+                        if(entry.seq() <= sent) continue; // 续传时跳过重复事件
+                        sent = entry.seq();
+                        lastEventAt = System.currentTimeMillis();
+                        writeSseRaw(out, entry.seq(), entry.event(), entry.json());
+                        if("done".equals(entry.event()) || "error".equals(entry.event())) return;
+                    }
+                }
+            }catch (IOException e){
+                // 浏览器断开：生成线程照常跑完、照常落库，用户重连后从 from 续上
+                log.debug("[ai] 浏览器断开 key={}", key);
+            }catch (Exception e){
+                log.error("[ai] 流式结束 key={}", key, e);
             }
         };
+        return sseResponse(body);
+    }
 
+    // 将数据写出
+    private static void writeSseRaw(OutputStream out, long seq, String event, String json)
+            throws IOException {
+        String block = "id: " + seq + "\nevent: " + event + "\ndata: " + json + "\n\n";
+        out.write(block.getBytes(StandardCharsets.UTF_8));
+        out.flush();
+    }
+
+    // 生成 key
+    private String streamKey(Long userId, String clientMsgId) {
+        return RedisConstants.AI_STREAM_PREFIX + userId + ":" + clientMsgId;
+    }
+
+
+    //
+    private ResponseEntity<StreamingResponseBody> sseResponse(StreamingResponseBody body) {
         return ResponseEntity.ok()
                 .contentType(MediaType.TEXT_EVENT_STREAM)
                 .header(HttpHeaders.CACHE_CONTROL, "no-cache")
@@ -207,21 +354,46 @@ public class AssistantController {
             return tooMany("提问太频繁了，请稍后再试");
         }
         regenerateDTO.setUserId(userId);
-        StreamingResponseBody body = outputStream -> {
-           try {
-               aiAssistantChatServices.regenerate(regenerateDTO, outputStream);
-           }catch (IOException e){
-               log.debug("AI 流结束: {}", e.getMessage());
-           }finally {
-               redisLock.unlock(lockKey, lockToken);
-           }
-        };
+//        StreamingResponseBody body = outputStream -> {
+//           try {
+//               aiAssistantChatServices.regenerate(regenerateDTO, outputStream);
+//           }catch (IOException e){
+//               log.debug("AI 流结束: {}", e.getMessage());
+//           }finally {
+//               redisLock.unlock(lockKey, lockToken);
+//           }
+//        };
+        if("local".equals(streamMode)) {
+            return sseResponse(out -> {
+                try {
+                    aiAssistantChatServices.regenerate(regenerateDTO, new DirectSseSink(out, objectMapper));
+                } catch (Exception e) {
+                    log.debug("[ai] 流式结束（local）{}", e.getMessage());
+                } finally {
+                    redisLock.unlock(lockKey, lockToken);
+                }
+            });
+        }
+        // bus模式
+        String key = streamKey(userId,"r" + regenerateDTO.getRegenerateMessageId());
+        aiChatExecutor.execute(() ->{
+            try {
+                aiAssistantChatServices.regenerate(regenerateDTO, sseBus.sink(key));
+            }catch (Exception e){
+                log.warn("[ai] 生成失败 key={}", key, e);
+            }finally {
+                redisLock.unlock(lockKey, lockToken);
+                sseBus.finish(key);
+            }
+        });
+        return attach(key, 0);
 
-        return ResponseEntity.ok()
-                .contentType(MediaType.TEXT_EVENT_STREAM)
-                .header(HttpHeaders.CACHE_CONTROL, "no-cache")
-                .header("X-Accel-Buffering", "no")// // 防中间层缓冲
-                .body(body);
+
+//        return ResponseEntity.ok()
+//                .contentType(MediaType.TEXT_EVENT_STREAM)
+//                .header(HttpHeaders.CACHE_CONTROL, "no-cache")
+//                .header("X-Accel-Buffering", "no")// // 防中间层缓冲
+//                .body(body);}
     }
 
     //重命名会话
@@ -275,7 +447,7 @@ public class AssistantController {
         if(userId == null || messageId == null){
             return Result.error(401, "用户未登录");
         }
-        if(!aiAssistantChatServices.feedback(userId, messageId, dto.getFeedback(), dto.getReason())){
+        if(!aiAssistantChatServices.feedback(userId, messageId, dto.getFeedback(), dto.getReason(),dto.getConversationId())){
             return Result.error(403, "只能给自己会话里的回答反馈");
         }
         return Result.success();

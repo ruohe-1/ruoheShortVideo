@@ -74,6 +74,13 @@
         and user_id = #{userId}
         and `role` = 'assistant'
     </update>
+    <update id="failStale">
+        update ai_message
+        set status = 'INTERRUPTED',
+            finish_reason = 'INTERRUPTED'
+        where status = 'STREAMING'
+        and created_time &lt; #{localDateTime}
+    </update>
     <select id="selectRecent" resultType="com.shortvideo.pojo.entity.ai.AiMessage">
         select id, conversation_id as conversationId, user_id as userId, `role`, content, status, model, prompt_tokens as promptTokens,
                completion_tokens as completionTokens, ttft_ms as ttftMs, finish_reason as finishReason, trace_id as traceId, client_msg_id as clientMsgId, created_time as createdTime
@@ -165,5 +172,14 @@
         <if test="coveredUntilId != null">
             and id &gt; #{coveredUntilId}
         </if>
+    </select>
+    <select id="selectQuestionBefore" resultType="com.shortvideo.pojo.entity.ai.AiMessage">
+        select id, conversation_id, user_id, role, content
+        from ai_message
+        where conversation_id = (select conversation_id from ai_message where id = #{messageId})
+          and id &lt; #{messageId}
+          and role = 'user'
+        order by id desc
+            limit 1
     </select>
 </mapper>

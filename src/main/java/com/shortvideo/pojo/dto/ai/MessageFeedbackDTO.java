@@ -10,6 +10,7 @@ import lombok.Data;
 // AI消息反馈DTO
 @Data
 public class MessageFeedbackDTO {
+    private Long conversationId; // 会话ID
     @NotNull(message = "feedback 不能为空")
     @Min(value = -1, message = "feedback 只能是 -1 / 0 / 1")
     @Max(value = 1, message = "feedback 只能是 -1 / 0 / 1")

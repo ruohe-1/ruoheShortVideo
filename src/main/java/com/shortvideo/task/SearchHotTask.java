@@ -1,6 +1,7 @@
 package com.shortvideo.task;
 
 
+import com.shortvideo.governance.ScheduledLocker;
 import com.shortvideo.mapper.SearchHotMapper;
 import com.shortvideo.pojo.entity.SearchHot;
 import com.shortvideo.util.RedisConstants;
@@ -11,6 +12,7 @@ import org.springframework.data.redis.core.ZSetOperations;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
@@ -24,13 +26,18 @@ public class SearchHotTask {
     private SearchHotMapper searchHotMapper;
     @Autowired
     private StringRedisTemplate stringRedisTemplate;
+    @Autowired
+    private ScheduledLocker scheduledLocker;
 
     private static final int HOT_TOP = 100;  // 保留词数
     private static final int HOT_DAYS = 7;   // 统计窗口
     private static final int HOT_TTL = 30;   // 缓存有效期(分钟)
 
     @Scheduled(cron = "0 */30 * * * ?") // 每 30 分钟执行一次
-    public void refreshSearchHotCache(){
+    public void refreshSearchHotCache() {
+        scheduledLocker.runOnce("refreshSearchHotCache", Duration.ofMinutes(28),this::doRefresh);
+    }
+    private void doRefresh() {
         long start = System.currentTimeMillis();
         List<SearchHot> searchHotList = searchHotMapper.selectTopRecent(HOT_TOP, HOT_DAYS);
         if(searchHotList == null || searchHotList.isEmpty()) return;
@@ -45,5 +52,6 @@ public class SearchHotTask {
         stringRedisTemplate.opsForZSet().add(RedisConstants.SEARCH_HOT_KEY, tuples);
         stringRedisTemplate.expire(RedisConstants.SEARCH_HOT_KEY, HOT_TTL, TimeUnit.MINUTES);
         log.info("热搜榜刷新完成: {} 个词, 耗时 {}ms", tuples.size(), System.currentTimeMillis() - start);
+
     }
 }

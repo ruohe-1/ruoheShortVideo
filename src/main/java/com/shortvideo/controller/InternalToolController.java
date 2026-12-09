@@ -2,6 +2,8 @@ package com.shortvideo.controller;
 
 
 import com.shortvideo.common.Result;
+import com.shortvideo.mapper.AssistTaskMapper;
+import com.shortvideo.pojo.dto.ai.toolDTO.TaskProgressDTO;
 import com.shortvideo.pojo.dto.ai.toolDTO.ToolSearchRequestDTO;
 import com.shortvideo.pojo.dto.ai.toolDTO.ToolVideoRequestDTO;
 import com.shortvideo.pojo.vo.dashboard.CreatorStatsVO;
@@ -10,12 +12,15 @@ import com.shortvideo.pojo.vo.video.VideoFeedVO;
 import com.shortvideo.pojo.vo.video.VideoSearchVO;
 import com.shortvideo.pojo.vo.video.VideoSummaryVO;
 import com.shortvideo.services.InternalServices;
+import com.shortvideo.sse.SseBus;
+import com.shortvideo.util.RedisConstants;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 
 //python agent调用工具时的内部接口
@@ -32,7 +37,10 @@ public class InternalToolController {
 
     @Autowired
     private InternalServices internalServices;
-
+    @Autowired
+    private AssistTaskMapper assistTaskMapper;
+    @Autowired
+    private SseBus sseBus;
 
     //口令校验
     private boolean forbidden(String token){
@@ -165,6 +173,33 @@ public class InternalToolController {
         }
         // 空列表也回 200：让模型自己解释"没找到"，而不是当成接口出错
         return Result.success(creators);
+    }
+
+
+    // 内部接口收进度
+    @PostMapping("/taskProgress")
+    public Result<Void> taskProgress(@RequestHeader(
+            value = "X-Internal-Token",required = false) String token,
+                                     @RequestBody TaskProgressDTO req)
+    {
+        if(forbidden(token))
+            return Result.error(403,"forbidden");
+        if(req.getTaskId() == null || req.getProgress() == null )
+            return  Result.error(400, "taskId/progress 不能为空");
+        // 钳制写法/夹逼定理 将一个数夹死
+        int progress = Math.max(0,Math.min(88,req.getProgress()));// 88 是 Python 的上限，90 留给"结果整理中"
+        String msg = req.getMsg() == null ? "处理中" : req.getMsg();
+        // 只更新仍在执行中的任务：迟到上报绝不能把已 SUCCESS 的任务改回 PROCESSING
+        int rows = assistTaskMapper.updateProgressIfRunning(req.getTaskId(),progress,msg);
+        if(rows == 0){
+            // 任务已结束 / 进度比库里还小：库里都不收，事件流更不该收
+            return Result.success(null);
+        }
+        sseBus.sink(RedisConstants.AI_TASK_STREAM_PREFIX + req.getTaskId())
+                .send("progress",
+                        Map.of("status","PROCESSING","progress",progress,"msg",msg));
+
+        return Result.success(null);
     }
 
 }

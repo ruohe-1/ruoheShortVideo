@@ -8,6 +8,7 @@ import com.shortvideo.pojo.vo.CursorPageVO;
 import com.shortvideo.pojo.vo.ai.AiConversationVO;
 import com.shortvideo.pojo.vo.ai.AiMemoryVO;
 import com.shortvideo.pojo.vo.ai.AiMessageVO;
+import com.shortvideo.sse.SseSink;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -21,7 +22,7 @@ import java.util.Map;
 public interface AiAssistantChatServices {
 
     // 处理一次流式对话
-    void streamChat(@Valid AssistantChatRequestDTO req, Long userId, OutputStream outputStream) throws IOException;
+    void streamChat(@Valid AssistantChatRequestDTO req, Long userId, SseSink sseSink) throws IOException;
 
     // 列出最近的会话
     List<AiConversationVO> listConversations(Long userId, Integer size);
@@ -33,7 +34,7 @@ public interface AiAssistantChatServices {
     boolean deleteConversation(Long conversationId, Long userId);
 
     // 重新生成对话
-    void regenerate(@Valid RegenerateDTO regenerateDTO, OutputStream outputStream) throws IOException;
+    void regenerate(@Valid RegenerateDTO regenerateDTO, SseSink sseSink) throws IOException;
 
     // 重命名会话
     boolean renameConversation(Long id, Long userId, @Valid ConversationRenameDTO dto);
@@ -48,7 +49,7 @@ public interface AiAssistantChatServices {
     AiMemoryVO getMemory(Long userId, Long conversationId);
 
     // 消息反馈 返回 false 表示这条不是他的回答
-    boolean feedback(Long userId, Long messageId, @NotNull(message = "feedback 不能为空") @Min(value = -1, message = "feedback 只能是 -1 / 0 / 1") @Max(value = 1, message = "feedback 只能是 -1 / 0 / 1") Integer feedback, String feedbackReason);
+    boolean feedback(Long userId, Long messageId, @NotNull(message = "feedback 不能为空") @Min(value = -1, message = "feedback 只能是 -1 / 0 / 1") @Max(value = 1, message = "feedback 只能是 -1 / 0 / 1") Integer feedback, String feedbackReason,Long conversationId);
 
     // 获取指标面板信息
     Map<String, Object> metrics(Long userId,int days,Boolean all);

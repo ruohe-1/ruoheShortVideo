@@ -29,6 +29,7 @@ spring:
       simple:
         acknowledge-mode: manual # 手动 ACK，保证消息不丢
         prefetch: 10 # 每次拉取 10 条，避免堆积
+    stomp-port: ${RABBITMQ_STOMP_PORT:61613}
   mvc:
     async:
       request-timeout: 120000 # 流式接口最长 2 分钟，默认 30 秒会中途掐断
@@ -44,12 +45,19 @@ mybatis:
     map-underscore-to-camel-case: true
     log-impl: ${MYBATIS_LOG_IMPL:org.apache.ibatis.logging.stdout.StdOutImpl}
 
+sensitive:
+  # 线上想让运维直接改词表就指到这个文件；留空则用 classpath 里的默认词表
+  words-path: ${SENSITIVE_WORDS_PATH:}
 
 # JWT 配置
 jwt:
   secret: ${JWT_SECRET:ruohe123456789012345678901234567}
+  # 老字段，保留给还没改到的代码
   expiration: ${JWT_EXPIRATION:604800000}  # 7 天，单位毫秒
-
+  # accessToken: 30分钟 短一点，泄露损失小；过期前端会自动续期，用户无感
+  access-expiration: ${JWT_ACCESS_EXPIRATION:60000}
+  # refreshToken: 30天 长一点
+  refresh-expiration: ${JWT_REFRESH_EXPIRATION:2592000000}
 # 文件上传路径（开发阶段本地存储）
 file:
   upload-dir: ${FILE_UPLOAD_DIR:D:/project-video-web/videos}
@@ -68,6 +76,10 @@ ai:
     lock-seconds:  ${AI_LOCK_SECONDS:180}
   quota:
     daily-tokens: ${AI_DAILY_TOKENS:60000} # 每天 6 万 tokens
+  stream:
+    mode: ${AI_STREAM_MODE:bus} # bus=多实例事件总线；local=单机直连（一键退回）
+    ttl-seconds: ${AI_STREAM_TTL:1800}
+    max-len: ${AI_STREAM_MAX_LEN:2000}
 
 ip2region:
   xdb: ${IP2REGION_XDB:ip2region_v4.xdb}
