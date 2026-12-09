@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shortvideo.mapper.DanmakuMapper">
+
+    <insert id="insert" parameterType="com.shortvideo.pojo.entity.Danmaku" keyProperty="id" useGeneratedKeys="true">
+        insert into danmaku
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="videoId != null">video_id,</if>
+            <if test="userId != null">user_id,</if>
+            <if test="content != null">content,</if>
+            <if test="timeMs != null">time_ms,</if>
+            <if test="color != null">color,</if>
+            <if test="position != null">position,</if>
+            <if test="status != null">`status`,</if>
+            <if test="clientMsgId != null">client_msg_id,</if>
+            <if test="createdTime != null">created_time,</if>
+        </trim>
+        values
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="videoId != null">#{videoId},</if>
+            <if test="userId != null">#{userId},</if>
+            <if test="content != null">#{content},</if>
+            <if test="timeMs != null">#{timeMs},</if>
+            <if test="color != null">#{color},</if>
+            <if test="position != null">#{position},</if>
+            <if test="status != null">#{status},</if>
+            <if test="clientMsgId != null">#{clientMsgId},</if>
+            <if test="createdTime != null">#{createdTime}</if>
+        </trim>
+    </insert>
+    <insert id="insertBatch">
+        insert ignore into danmaku
+        (video_id, user_id, content, time_ms, color, `position`, status, client_msg_id, created_time)
+        values
+        <foreach collection="list" item="d" separator=",">
+            (#{d.videoId}, #{d.userId}, #{d.content}, #{d.timeMs}, #{d.color},
+            #{d.position}, #{d.status}, #{d.clientMsgId}, #{d.createdTime})
+        </foreach>
+    </insert>
+    <insert id="insertBlockWord" parameterType="com.shortvideo.pojo.entity.DanmakuBlockWord">
+        insert ignore into danmaku_block_word
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="userId != null">user_id,</if>
+            <if test="word != null">word,</if>
+            <if test="createdTime != null">created_time,</if>
+        </trim>
+        values
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="userId != null">#{userId},</if>
+            <if test="word != null">#{word},</if>
+            <if test="createdTime != null">#{createdTime}</if>
+        </trim>
+    </insert>
+    <delete id="deleteBlockWord" parameterType="java.lang.Long">
+        delete from danmaku_block_word where id = #{id} and user_id = #{userId}
+    </delete>
+    <select id="selectByVideoId" resultType="com.shortvideo.pojo.vo.danmaku.DanmakuVO">
+        select d.id,d.content,d.time_ms as timeMs,d.color,d.position,d.user_id as userId,
+               u.nickname as nickName
+        from danmaku d
+        left join user_high u on u.id = d.user_id
+        where d.video_id = #{videoId}
+        and d.status = 1
+        <if test="fromMs != null"> and d.time_ms &gt;= #{fromMs}</if>
+        <if test="toMs != null"> and d.time_ms &lt;= #{toMs}</if>
+        order by d.time_ms asc,d.id asc
+        <if test="size != null">limit #{size}</if>
+    </select>
+    <select id="selectBlockWordsByUserId" resultType="com.shortvideo.pojo.entity.DanmakuBlockWord">
+        select
+        id, user_id, word, created_time
+        from danmaku_block_word
+        where user_id = #{userId}
+        order by created_time desc
+    </select>
+    <select id="selectBlockWordById" resultType="com.shortvideo.pojo.entity.DanmakuBlockWord">
+        select id, user_id, word, created_time
+        from danmaku_block_word
+        where id = #{id}
+    </select>
+    <select id="selectOne" resultType="com.shortvideo.pojo.entity.DanmakuBlockWord">
+        select id, user_id, word, created_time
+        from danmaku_block_word
+        where user_id = #{userId} and word = #{newWord}
+        limit 1
+    </select>
+    <select id="countByUser" resultType="java.lang.Integer">
+        select count(*) from danmaku_block_word where user_id = #{userId}
+    </select>
+</mapper>
