@@ -1,6 +1,8 @@
 package com.shortvideo.services.impl;
 
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shortvideo.client.AiAuditClient;
 import com.shortvideo.config.ThreadPoolConfig;
 import com.shortvideo.mapper.VideoMapper;
@@ -13,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 @Service
@@ -24,6 +27,8 @@ public class AiAuditServicesImpl {
     private ThreadPoolConfig threadPoolConfig;
     @Autowired
     private VideoMapper videoMapper;
+    @Autowired
+    private ObjectMapper objectMapper;
 
     //异步触发AI审核(不能抛异常 否则中断了)
     public void auditVideoAsync(Long videoId){
@@ -32,7 +37,7 @@ public class AiAuditServicesImpl {
                 auditVideo(videoId);
             }catch (Exception e){
                 //兜底：任何异常只记日志，不影响上传
-                log.error("AI审核视频异常：{}", e.getMessage());
+                log.error("AI审核视频异常：videoId = {}", videoId,e);
             }
         }, threadPoolConfig.aiAuditExecutor());
     }
@@ -53,6 +58,16 @@ public class AiAuditServicesImpl {
         aiAuditRequestDTO.setDescription(video.getDescription() == null ? "" : video.getDescription());
         aiAuditRequestDTO.setVideo_url(video.getPlayUrl() == null ? "" : video.getPlayUrl());
         aiAuditRequestDTO.setDuration(video.getDuration() == null ? 0 : video.getDuration());
+        // 2.1 判断是否需要组装图片 把图片列表传过去，Python 侧按 images 分支审核（不抽帧）
+        if(video.getType() != null && video.getType() == 2 && video.getImages() != null){
+            try {
+                aiAuditRequestDTO.setImages(objectMapper.readValue(video.getImages(),
+                        new TypeReference<List<String>>() { // 转换为List<String> 不用list.class 避免泛型擦除
+                        }));
+            }catch (Exception e){
+                log.warn("[audit] 图文图片解析失败 videoId={}", videoId, e);
+            }
+        }
         AiAuditResponseDTO aiAuditResponseDTO = aiAuditClient.callAiAudit(aiAuditRequestDTO);
         if(aiAuditResponseDTO == null) {
             log.error("AI审核视频返回结果为空：{}", videoId);

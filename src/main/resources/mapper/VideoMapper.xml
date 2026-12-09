@@ -3,6 +3,20 @@
         PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.shortvideo.mapper.VideoMapper">
+    <!-- 配乐列：给 VideoFeedVO 用（详情页 + 列表卡片都有曲名） -->
+    <sql id="musicCols">
+        v.music_id as musicId, v.music_start_ms as musicStartMs, v.music_rate as musicRate,
+        b.name as musicName, b.url as musicUrl
+    </sql>
+    <!-- 搜索卡片只要"有没有配乐 + 曲名"，不用播放地址 -->
+    <sql id="musicColsBrief">
+        v.music_id as musicId, b.name as musicName
+    </sql>
+    <sql id="musicJoin">
+        left join bgm b on b.id = v.music_id
+    </sql>
+
+
     <insert id="insert" useGeneratedKeys="true" keyProperty="id">
         insert into video
         <trim prefix="(" suffix=")" suffixOverrides=",">
@@ -21,6 +35,11 @@
             <if test="shareCount != null">share_count,</if>
             <if test="status != null">status,</if>
             <if test="handlerId != null">handler_id,</if>
+            <if test="type != null">`type`,</if>
+            <if test="images != null">images,</if>
+            <if test="musicId != null">music_id,</if>
+            <if test="musicStartMs != null">music_start_ms,</if>
+            <if test="musicRate != null">music_rate,</if>
         </trim>
         values
         <trim prefix="(" suffix=")" suffixOverrides=",">
@@ -39,6 +58,11 @@
             <if test="shareCount != null">#{shareCount},</if>
             <if test="status != null">#{status},</if>
             <if test="handlerId != null">#{handlerId},</if>
+            <if test="type != null">#{type},</if>
+            <if test="images != null">#{images},</if>
+            <if test="musicId != null">#{musicId},</if>
+            <if test="musicStartMs != null">#{musicStartMs},</if>
+            <if test="musicRate != null">#{musicRate},</if>
         </trim>
     </insert>
     <update id="likeVideo">
@@ -59,30 +83,48 @@
         where user_id = #{userId}
     </select>
     <select id="recommendVideo" resultType="com.shortvideo.pojo.vo.video.VideoFeedVO">
-        select v.id as videoId, v.user_id as userId, u.nickname as nickName, u.avatar_url, v.category_id as categoryId, v.title, v.play_url as playUrl, v.cover_url as coverUrl, v.duration, v.like_count as likeCount, if(vl.video_id is not null, true, false) as isLiked, if(f.id is not null, true, false) as isFollowed, v.comment_count as commentCount, v.share_count as shareCount, v.created_time as createdTime
+        select v.id as videoId, v.user_id as userId, u.nickname as nickName, u.avatar_url, v.category_id as categoryId,
+               v.title,v.type,v.images,v.play_url as playUrl, v.cover_url as coverUrl, v.duration,
+               v.like_count as likeCount, if(vl.video_id is not null, true, false) as isLiked,
+               if(f.id is not null, true, false) as isFollowed, v.comment_count as commentCount,
+               v.share_count as shareCount, v.created_time as createdTime,
+               <include refid="musicCols"/>
         from video v
         left join user_high u on v.user_id = u.id
         left join video_like vl on v.id = vl.video_id and vl.user_id = #{userId}
         left join follow f on v.user_id = f.followee_id and f.follower_id = #{userId}
+        <include refid="musicJoin"/>
         where <if test="lastId != null and lastId > 0">v.id &lt; #{lastId} and </if> v.status = 1
         order by v.id desc
         limit #{size}
     </select>
     <select id="videoDetail" resultType="com.shortvideo.pojo.vo.video.VideoFeedVO">
-        select v.id as videoId, v.user_id as userId, u.nickname as nickName, u.avatar_url as avatarUrl, v.category_id as categoryId, v.title, v.tags,v.play_url as playUrl, v.cover_url as coverUrl, v.duration, v.like_count as likeCount, if(vl.video_id is not null, true, false) as isLiked, if(f.id is not null, true, false) as isFollowed, v.comment_count as commentCount, v.share_count as shareCount, v.created_time as createdTime
+        select v.id as videoId, v.user_id as userId, u.nickname as nickName, u.avatar_url as avatarUrl,
+               v.category_id as categoryId, v.title, v.tags,v.type,v.images,v.play_url as playUrl,
+               v.cover_url as coverUrl, v.duration, v.like_count as likeCount, if(vl.video_id is not null, true, false) as isLiked,
+               if(f.id is not null, true, false) as isFollowed, v.comment_count as commentCount, v.share_count as shareCount,
+               v.created_time as createdTime,
+               v.music_id as musicId,v.music_start_ms as musicStartMs,v.music_rate as musicRate,
+               b.name as musicName,b.url as musicUrl,
+               <include refid="musicCols"/>
         from video v
         left join user_high u on v.user_id = u.id
         left join video_like vl on v.id = vl.video_id and vl.user_id = #{userId}
         left join follow f on v.user_id = f.followee_id and f.follower_id = #{userId}
+        <include refid="musicJoin"/>
         <where>
             v.id = #{videoId}
         </where>
     </select>
     <select id="searchVideo" resultType="com.shortvideo.pojo.vo.video.VideoSearchVO">
-        select v.id as videoId, v.user_id as userId, u.nickname as nickName,  v.title, v.play_url as playUrl, v.cover_url as coverUrl, v.duration, v.like_count as likeCount, if(vl.video_id is not null, true, false) as isLiked, v.created_time as createdTime
+        select v.id as videoId, v.user_id as userId, u.nickname as nickName,
+               v.title,v.type,v.images,v.play_url as playUrl, v.cover_url as coverUrl, v.duration,
+               v.like_count as likeCount, if(vl.video_id is not null, true, false) as isLiked, v.created_time as createdTime,
+               <include refid="musicColsBrief"/>
         from video v
         left join user_high u on v.user_id = u.id
         left join video_like vl on vl.video_id = v.id and vl.user_id = #{userId}
+        <include refid="musicJoin"/>
         <where>
             v.status = 1
             <if test="keyword != null">
@@ -110,7 +152,7 @@
     <select id="getVideoDetail" resultType="com.shortvideo.pojo.vo.internal.InternalVideoVO"
             parameterType="java.lang.Long">
         select
-        v.id as videoId, v.user_id as userId, u.nickname as nickName, u.avatar_url as avatarUrl, v.category_id as categoryId, v.title, v.play_url as playUrl, v.cover_url as coverUrl, v.duration, v.status, v.created_time as createdTime
+        v.id as videoId, v.user_id as userId, u.nickname as nickName, u.avatar_url as avatarUrl, v.category_id as categoryId, v.images as images,v.title, v.play_url as playUrl, v.cover_url as coverUrl, v.duration, v.status, v.created_time as createdTime
         from video v
         left join user_high u on v.user_id = u.id
         where v.id = #{videoId}
@@ -127,21 +169,23 @@
     </select>
     <select id="followVideo" resultType="com.shortvideo.pojo.vo.video.VideoFeedVO">
         select v.id as videoId, v.user_id as userId, u.nickname as nickName, u.avatar_url,
-        v.category_id as categoryId, v.title, v.tags,v.play_url as playUrl, v.cover_url as coverUrl,
+        v.category_id as categoryId, v.title,v.type,v.images, v.tags,v.play_url as playUrl, v.cover_url as coverUrl,
         v.duration, v.like_count as likeCount,
         if(vl.video_id is not null, true, false) as isLiked,
-        v.comment_count as commentCount, v.share_count as shareCount, v.created_time as createdTime
+        v.comment_count as commentCount, v.share_count as shareCount, v.created_time as createdTime,
+        <include refid="musicCols"/>
         from follow f
         join video v on v.user_id = f.followee_id and v.status = 1
         left join user_high u on v.user_id = u.id
         left join video_like vl on v.id = vl.video_id and vl.user_id = #{userId}
+        <include refid="musicJoin"/>
         where f.follower_id = #{userId}
         <if test="lastId != null"> and v.id &lt; #{lastId}</if>
         order by v.id desc
         limit #{size}
     </select>
     <select id="getVideoCardListByVideoIds" resultType="com.shortvideo.pojo.vo.video.VideoFeedVO">
-        select id as videoId, title, cover_url as coverUrl from video
+        select id as videoId, title, cover_url as coverUrl, type, images from video
         <where>
             id in
             <foreach collection="videoIds" separator="," open="(" close=")" item="videoId">
@@ -157,7 +201,9 @@
                title as title,
                description as description,
                play_url as playUrl,
-               duration as duration
+               duration as duration,
+               type as type,
+               images as images
         from video
         where id = #{videoId}
     </select>
@@ -175,7 +221,9 @@
                comment_count as commentCount,
                share_count as shareCount,
                status as status,
-               created_time as createdTime
+               created_time as createdTime,
+               type as type,
+               images as images
         from video
         where id = #{videoId}
     </select>
@@ -201,11 +249,17 @@
             </foreach>
     </select>
     <select id="recommendVideoPlus" resultType="com.shortvideo.pojo.vo.video.VideoFeedVO">
-        select v.id as videoId, v.user_id as userId, u.nickname as nickName, u.avatar_url, v.category_id as categoryId, v.title, v.play_url as playUrl, v.cover_url as coverUrl, v.duration, v.like_count as likeCount, if(vl.video_id is not null, true, false) as isLiked, if(f.id is not null, true, false) as isFollowed, v.comment_count as commentCount, v.share_count as shareCount, v.created_time as createdTime
+        select v.id as videoId, v.user_id as userId, u.nickname as nickName, u.avatar_url,
+               v.category_id as categoryId, v.title,v.type,v.images, v.play_url as playUrl,
+               v.cover_url as coverUrl, v.duration, v.like_count as likeCount,
+               if(vl.video_id is not null, true, false) as isLiked, if(f.id is not null, true, false) as isFollowed,
+               v.comment_count as commentCount, v.share_count as shareCount, v.created_time as createdTime,
+               <include refid="musicCols"/>
         from video v
         left join user_high u on v.user_id = u.id
         left join video_like vl on v.id = vl.video_id and vl.user_id = #{userId}
         left join follow f on v.user_id = f.followee_id and f.follower_id = #{userId}
+        <include refid="musicJoin"/>
         <where>
             <if test="videoIds != null and videoIds.size() > 0">
                 v.id in
@@ -229,16 +283,18 @@
     </select>
     <select id="selectFeedByIds" resultType="com.shortvideo.pojo.vo.video.VideoFeedVO">
         select v.id as videoId, v.user_id as userId, u.nickname as nickName, u.avatar_url as avatarUrl,
-        v.category_id as categoryId, v.title,v.tags,v.play_url as playUrl, v.cover_url as coverUrl,
+        v.category_id as categoryId, v.title,v.tags,v.type,v.images,v.play_url as playUrl, v.cover_url as coverUrl,
         v.duration, v.like_count as likeCount,v.play_count as playCount,
         if(vl.video_id is not null, true, false) as isLiked,
         if(f.id is not null, true, false) as isFollowed,
         v.comment_count as commentCount, v.share_count as shareCount,
-        v.created_time as createdTime
+        v.created_time as createdTime,
+        <include refid="musicCols"/>
         from video v
         left join user_high u on v.user_id = u.id
         left join video_like vl on v.id = vl.video_id and vl.user_id = #{userId}
         left join follow f on v.user_id = f.followee_id and f.follower_id = #{userId}
+        <include refid="musicJoin"/>
         where v.status = 1 and v.id in
         <foreach collection="pageIds" item="id" open="(" separator="," close=")">
             #{id}
@@ -363,5 +419,38 @@
             + ln(1 + ifnull(v.play_count,0)) * 0.1) desc,
                  v.id desc
         limit #{limit}
+    </select>
+    <select id="selectFeaturedByIds" resultType="com.shortvideo.pojo.vo.video.FeaturedVideoVO">
+        select v.id as videoId, v.user_id as userId, u.nickname as nickName,
+        v.title, v.description, v.tags,
+        v.cover_url as coverUrl, v.play_url as playUrl, v.duration,
+        v.like_count as likeCount, v.type, v.images,
+        v.category_id as categoryId, v.created_time as createdTime
+        from video v
+        left join user_high u on v.user_id = u.id
+        where v.status = 1
+        and v.id in
+        <foreach collection="wanted" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+    <select id="selectFeatureByCategory" resultType="com.shortvideo.pojo.vo.video.FeaturedVideoVO">
+        select v.id as videoId, v.user_id as userId, u.nickname as nickName,
+        v.title, v.description, v.tags,
+        v.cover_url as coverUrl, v.play_url as playUrl, v.duration,
+        v.like_count as likeCount, v.type, v.images,
+        v.category_id as categoryId, v.created_time as createdTime
+        from video v
+        left join user_high u on v.user_id = u.id
+        where v.status = 1
+        <if test="categoryId != null">and v.category_id = #{categoryId}</if>
+        <if test="excludeIds != null and excludeIds.size() > 0">
+            and v.id not in
+            <foreach collection="excludeIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </if>
+        order by (ln(1 + ifnull(v.like_count, 0)) * 0.4
+        + ln(1 + ifnull(v.comment_count, 0)) * 0.3
+        + ln(1 + ifnull(v.share_count, 0)) * 0.2
+        + ln(1 + ifnull(v.play_count, 0)) * 0.1) desc,
+        v.id desc
+        limit #{needCount}
     </select>
 </mapper>

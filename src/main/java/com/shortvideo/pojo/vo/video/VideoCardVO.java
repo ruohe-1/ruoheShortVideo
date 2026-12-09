@@ -12,4 +12,6 @@ public class VideoCardVO {
     private String playUrl;
     private Long likeCount;
     private Integer status;
+    private Integer type; // 1 视频 2 图文
+    private String images; // 图文图片 JSON 数组，视频为 null
 }

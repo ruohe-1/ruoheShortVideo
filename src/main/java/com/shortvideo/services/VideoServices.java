@@ -6,10 +6,7 @@ import com.shortvideo.pojo.dto.video.ViewReportDTO;
 import com.shortvideo.pojo.entity.Category;
 import com.shortvideo.pojo.vo.CursorPageVO;
 import com.shortvideo.pojo.vo.SearchResultVO;
-import com.shortvideo.pojo.vo.video.VideoFeedVO;
-import com.shortvideo.pojo.vo.video.VideoSearchVO;
-import com.shortvideo.pojo.vo.video.VideoUploadInitVO;
-import com.shortvideo.pojo.vo.video.VideoUploadVO;
+import com.shortvideo.pojo.vo.video.*;
 import jakarta.validation.Valid;
 import org.lionsoul.ip2region.xdb.InetAddressException;
 import org.lionsoul.ip2region.xdb.XdbException;
@@ -53,4 +50,13 @@ public interface VideoServices {
 
     // 发布视频
     Long publish(@Valid VideoPunishDTO dto);
+
+    // 文件已经在 OSS 上就绪：记归属 + 起 AI 文案任务。分片上传和整文件上传共用
+    VideoUploadInitVO onFileReady(String url, Integer duration,Long userId);
+
+    // 上传图片
+    String uploadImage(MultipartFile file);
+
+    // 精选页 : categoryId 传null = 全部类别
+    List<FeaturedVideoVO> featured(Long userId, Long categoryId, Integer offest, Integer size);
 }

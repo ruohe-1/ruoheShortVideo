@@ -1,24 +1,20 @@
 package com.shortvideo.services.impl;
 
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.shortvideo.mapper.*;
 import com.shortvideo.pojo.dto.video.VideoMessageDTO;
 import com.shortvideo.pojo.dto.video.VideoPunishDTO;
 import com.shortvideo.pojo.dto.video.VideoUploadDTO;
 import com.shortvideo.pojo.dto.video.ViewReportDTO;
+import com.shortvideo.pojo.entity.Bgm;
 import com.shortvideo.pojo.entity.Category;
 import com.shortvideo.pojo.entity.Video;
 import com.shortvideo.pojo.vo.CursorPageVO;
 import com.shortvideo.pojo.vo.SearchResultVO;
 import com.shortvideo.pojo.vo.user.UserSearchVO;
-import com.shortvideo.pojo.vo.video.VideoFeedVO;
-import com.shortvideo.pojo.vo.video.VideoSearchVO;
-import com.shortvideo.pojo.vo.video.VideoUploadInitVO;
-import com.shortvideo.pojo.vo.video.VideoUploadVO;
-import com.shortvideo.services.AssistTaskServices;
-import com.shortvideo.services.SearchSuggestServices;
-import com.shortvideo.services.VideoServices;
-import com.shortvideo.services.VideoTranscodeServices;
+import com.shortvideo.pojo.vo.video.*;
+import com.shortvideo.services.*;
 import com.shortvideo.util.AliyunOSSperator;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -33,6 +29,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.*;
@@ -48,7 +45,8 @@ public class VideoServicesImpl implements VideoServices {
 
     @Autowired
     private VideoMapper videoMapper;
-
+    @Autowired
+    private ObjectMapper objectMapper;
     @Autowired
     private VideoLikeMapper videoLikeMapper;
     @Autowired
@@ -75,6 +73,15 @@ public class VideoServicesImpl implements VideoServices {
     private AssistTaskServices assistTaskServices;
     @Autowired
     private AssistTaskMapper assistTaskMapper;
+    @Autowired
+    private BgmMapper bgmMapper;
+    @Autowired
+    private RecommendedServices recommendedServices;
+
+    // 一次扫推荐池多少条：池子上限就是 500，全扫也不贵（命中缓存时零 SQL）
+    private static final int FEATURED_POOL_SCAN = 500;
+    // 精选最多能翻到第几条，防止 offset 被恶意放大后全表捞
+    private static final int FEATURED_MAX = 200;
 //    @Value("${file.upload-dir}")
 //    private String uploadDir;
 
@@ -91,17 +98,53 @@ public class VideoServicesImpl implements VideoServices {
                 url = aliyunOSSperator.upload(in, file.getSize(),
                         file.getContentType(), file.getOriginalFilename());
             }
-            // 记录归属，发布时校验，防止前端随便传别人的 url
-            stringRedisTemplate.opsForValue()
-                    .set(UPLOAD_OWNER_PREFIX + url, userId.toString(), Duration.ofHours(2));
-
-            // 上传完立刻起 AI 任务（异步）
-            String taskId = assistTaskServices.createTask(url, userId, 2);
-            return new VideoUploadInitVO(url, taskId);
+//            // 记录归属，发布时校验，防止前端随便传别人的 url
+//            stringRedisTemplate.opsForValue()
+//                    .set(UPLOAD_OWNER_PREFIX + url, userId.toString(), Duration.ofHours(2));
+//
+//            // 上传完立刻起 AI 任务（异步）
+//            String taskId = assistTaskServices.createTask(url, userId, 2);
+//            return new VideoUploadInitVO(url, taskId);
+            return onFileReady(url,duration,userId);
         } catch (IOException e) {
             log.error("上传视频失败", e);
             throw new RuntimeException("上传视频失败");
         }
+    }
+    // 文件上传完成，开始处理 (创建归属 + AI异步任务)
+    @Override
+    public VideoUploadInitVO onFileReady(String url, Integer duration, Long userId) {
+        if(userId == null ){
+            throw new RuntimeException("用户未登录");
+        }
+        // 记录归属，发布时校验，防止前端随便传别人的 url
+        stringRedisTemplate.opsForValue()
+                .set(UPLOAD_OWNER_PREFIX + url, userId.toString(), Duration.ofHours(2));
+        // 上传完立刻起 AI 任务（异步）
+        String taskId = assistTaskServices.createTask(url, userId, 2);
+        return new VideoUploadInitVO(url, taskId);
+    }
+
+    // 上传图文
+    @Override
+    public String uploadImage(MultipartFile file) {
+        Long userId = CurrentHolderUtil.getCurrent();
+        if (userId == null)
+            throw new RuntimeException("用户未登录");
+        if(file == null || file.isEmpty())  throw new RuntimeException("图片不能为空");
+        String ct = file.getContentType() == null ? "" : file.getContentType();
+        if(!ct.startsWith("image")) throw new RuntimeException("只允许上传图片");
+        if (file.getSize() > 10L * 1024 * 1024) throw new RuntimeException("单张图片不能超过 10MB");
+        String url;
+        try (InputStream in = file.getInputStream()) {
+            url = aliyunOSSperator.upload(in, file.getSize(), ct, file.getOriginalFilename());
+        } catch (IOException e) {
+            throw new RuntimeException("图片上传失败");
+        }
+        // 和视频复用同一个归属前缀，发布时一套校验逻辑
+        stringRedisTemplate.opsForValue()
+                .set(UPLOAD_OWNER_PREFIX + url, userId.toString(), Duration.ofHours(2));
+        return url;
     }
 
     // 发布视频
@@ -109,18 +152,81 @@ public class VideoServicesImpl implements VideoServices {
     @Override
     public Long publish(VideoPunishDTO dto) {
         Long userId = CurrentHolderUtil.getCurrent();
+        int type = dto.getType() == null ? 1 : dto.getType();
+        if(type != 1 && type != 2) throw new RuntimeException("发布类型不合法");
+
+        Video video = new Video();
+        video.setUserId(userId);
+        video.setType(type);
+        video.setTitle(dto.getTitle());
+        video.setDescription(dto.getDescription());
+        video.setTags(dto.getTags());
+        video.setCategoryId(dto.getCategoryId());
+        // 配乐参数 目前只校验不转码 音乐文件本身在曲库里，播放时按 start/rate 还原
+        // 只有图文作品可以带。视频有原声，两路声音会打架，所以直接忽略
+        if(dto.getMusicId() != null && Integer.valueOf(2).equals(dto.getType())){
+            Bgm bgm = bgmMapper.selectById(dto.getMusicId());
+            if(bgm == null || bgm.getStatus() == null || bgm.getStatus() != 1){
+                throw new RuntimeException("配乐不存在或已下架");
+            }
+            int startMs = dto.getMusicStartMs() == null ? 0 : Math.max(0,dto.getMusicStartMs());
+            // 不能超过曲子本身（durationMs 可能是 0，那就是前端没传，直接放行）
+            if( bgm.getDurationMs() != null && bgm.getDurationMs() > 0 && startMs >= bgm.getDurationMs()){
+                throw new RuntimeException("配乐开始时间超出音乐时长");
+            }
+            BigDecimal rate = dto.getMusicRate() == null ? BigDecimal.ONE : dto.getMusicRate();
+            if(rate.compareTo(new BigDecimal("0.50")) < 0 ||
+            rate.compareTo(new BigDecimal("2.00")) > 0){
+                throw new RuntimeException("配乐倍速只支持 0.5~2.0");
+            }
+            video.setMusicId(dto.getMusicId());
+            video.setMusicRate(rate);
+            video.setMusicStartMs(startMs);
+        }else {
+            video.setMusicId(null);
+            video.setMusicStartMs(0);
+            video.setMusicRate(BigDecimal.ONE);
+        }
+        // 图文的情况
+        if(type == 2){
+            List<String> images = dto.getImages() == null ? List.of() : dto.getImages();
+            if(images.isEmpty() || images.size() > 9) throw new RuntimeException("图文需要 1~9 张图片");
+            for(String imgUrl: images){
+                String owner = stringRedisTemplate.opsForValue().get(UPLOAD_OWNER_PREFIX + imgUrl);
+                if(owner == null || !owner.equals(userId.toString())){
+                    throw new RuntimeException("图片地址无效或已过期，请重新上传");
+                }
+            }
+            video.setPlayUrl("");
+            video.setImages(toJson(images));
+            video.setCoverUrl(images.get(0)); // 第一张当封面
+            video.setDuration(0);
+            video.setStatus(2); // 图文不转码，直接进审核
+            videoMapper.insert(video);
+            // 删除图片归属记录
+            for(String imgUrl: images) stringRedisTemplate.delete(UPLOAD_OWNER_PREFIX + imgUrl);
+
+            Long imageVideoId = video.getId();
+            // 图片审核走同一个 /audit（Python 侧按 images 分支），事务提交后再调
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    aiAuditServices.auditVideoAsync(imageVideoId);
+                }
+            });
+            return imageVideoId;
+        }
+        // 处理视频的逻辑
+        if (dto.getVideoUrl() == null || dto.getVideoUrl().isBlank())
+            throw new RuntimeException("视频地址不能为空");
+
         String key = UPLOAD_OWNER_PREFIX + dto.getVideoUrl();
         //1. 校验视频地址的归属
         String owner = stringRedisTemplate.opsForValue().get(key);
         if (owner == null || !owner.equals(userId.toString())) {
             throw new RuntimeException("视频地址无效或已过期，请重新上传");
         }
-        Video video = new Video();
-        video.setUserId(userId);
-        video.setTitle(dto.getTitle());
-        video.setDescription(dto.getDescription());
-        video.setTags(dto.getTags());
-        video.setCategoryId(dto.getCategoryId());
+
         video.setPlayUrl(dto.getVideoUrl());
         video.setCoverUrl("");
         video.setDuration(dto.getDuration() == null ? 0 : dto.getDuration());
@@ -153,6 +259,17 @@ public class VideoServicesImpl implements VideoServices {
         });
         return video.getId();
     }
+
+    // 图片 URL 列表 → JSON 字符串
+    private String toJson(List<String> images){
+        try{
+            return objectMapper.writeValueAsString(images);
+        } catch (Exception e) {
+            throw new RuntimeException("图片列表序列化失败");
+        }
+    }
+
+
 
     @Override
     public VideoUploadVO upload(VideoUploadDTO videoUploadDTO) {
@@ -574,6 +691,55 @@ public class VideoServicesImpl implements VideoServices {
     @Override
     public List<Category> listCategories() {
         return categoryMapper.selectEnabledList();
+    }
+
+
+    // 返回精选页
+    @Override
+    public List<FeaturedVideoVO> featured(Long userId, Long categoryId, Integer offset, Integer size) {
+        int start = Math.max(offset,0); // 字段意思
+        int want = Math.min(Math.max(size,1),50);
+        int target = Math.min(start+want,FEATURED_MAX);
+
+        // 先看推荐池 池子按兴趣/热度排好的 按类别过滤即可
+        List<Long> wanted = new ArrayList<>();
+        CursorPageVO<VideoFeedVO> pool = recommendedServices.recommendVideo(0,FEATURED_POOL_SCAN);
+        if(pool != null && pool.getRecords() != null){
+            for(VideoFeedVO v : pool.getRecords()){
+                if(v.getVideoId() == null) continue;
+                if(categoryId == null || categoryId.equals(v.getCategoryId())){
+                    wanted.add(v.getVideoId());
+                }
+            }
+        }
+
+        // 查数据库数据 填充VO
+        List<FeaturedVideoVO> all = new ArrayList<>();
+        if(!wanted.isEmpty()){
+            List<FeaturedVideoVO> rows = videoMapper.selectFeaturedByIds(wanted);
+            Map<Long,FeaturedVideoVO> map = new HashMap<>();
+            for(FeaturedVideoVO r: rows) map.put(r.getVideoId(), r);
+            for(Long id : wanted){
+                FeaturedVideoVO r = map.get(id);
+                if(r != null){
+                    all.add(r); // mapper层里已经过滤下架的了  已下架/非 status=1 的会被这里自然跳过
+                }
+            }
+        }
+
+        // 池子里不够 （新类别、冷门类别很常见） 从数据库里抽出同类别的高热度视频补齐
+        if(all.size() < target){
+            // 已经有的视频ID
+            Set<Long> exclude = new HashSet<>();
+            for(FeaturedVideoVO v: all) exclude.add(v.getVideoId());
+            int need = Math.min(target - all.size(),100);
+            List<FeaturedVideoVO> more = videoMapper.selectFeatureByCategory(categoryId,exclude,need);
+            if(more != null) all.addAll(more);
+        }
+
+        // 切片返回 前端拿 offset 做"加载更多"
+        if(all.size() <= start) return  new ArrayList<>(); // 保证后续切片不会越界
+        return new ArrayList<>(all.subList(start,Math.min(all.size(),target)));
     }
 
 }

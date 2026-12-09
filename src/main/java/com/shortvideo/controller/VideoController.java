@@ -9,10 +9,7 @@ import com.shortvideo.pojo.dto.video.ViewReportDTO;
 import com.shortvideo.pojo.entity.Category;
 import com.shortvideo.pojo.vo.CursorPageVO;
 import com.shortvideo.pojo.vo.SearchResultVO;
-import com.shortvideo.pojo.vo.video.VideoFeedVO;
-import com.shortvideo.pojo.vo.video.VideoSearchVO;
-import com.shortvideo.pojo.vo.video.VideoUploadInitVO;
-import com.shortvideo.pojo.vo.video.VideoUploadVO;
+import com.shortvideo.pojo.vo.video.*;
 import com.shortvideo.services.RecommendedServices;
 import com.shortvideo.services.VideoServices;
 import com.shortvideo.services.VideoTranscodeServices;
@@ -153,4 +150,15 @@ public class VideoController {
         videoTranscodeServices.retranscodeAll();
         return Result.success();
     }
+
+
+    //精选页面入口 categoryId可以不传
+    @GetMapping("/featured")
+    public Result<List<FeaturedVideoVO>> featured(@RequestParam(name = "categoryId",required = false) Long categoryId,
+                                                  @RequestParam(defaultValue = "0") Integer offset,
+                                                  @RequestParam(defaultValue = "10") Integer size){
+        Long userId = CurrentHolderUtil.getCurrent(); //游客为 null，走 guest 推荐池
+        return Result.success(videoServices.featured(userId,categoryId,offset,size));
+    }
+
 }

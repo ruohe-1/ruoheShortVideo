@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.shortvideo.mapper.BgmMapper">
+    <sql id="cols">
+        id,name,artist,url,duration_ms as durationMs,cover_url as coverUrl,`status`,uploader_id as uploaderId,created_time as createdTime
+    </sql>
+    <insert id="insert" parameterType="com.shortvideo.pojo.entity.Bgm">
+        insert into bgm
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="name != null">name,</if>
+            <if test="artist != null">artist,</if>
+            <if test="url != null">url,</if>
+            <if test="durationMs != null">duration_ms,</if>
+            <if test="coverUrl != null">cover_url,</if>
+            <if test="status != null">`status`,</if>
+            <if test="uploaderId != null">uploader_id,</if>
+            <if test="createdTime != null">created_time</if>
+        </trim>
+            values
+            <trim prefix="(" suffix=")" suffixOverrides=",">
+                <if test="name != null">#{name},</if>
+                <if test="artist != null">#{artist},</if>
+                <if test="url != null">#{url},</if>
+                <if test="durationMs != null">#{durationMs},</if>
+                <if test="coverUrl != null">#{coverUrl},</if>
+                <if test="status != null">#{status},</if>
+                <if test="uploaderId != null">#{uploaderId},</if>
+                <if test="createdTime != null">#{createdTime}</if>
+            </trim>
+
+    </insert>
+    <update id="updateStatus">
+        update bgm
+        set `status` = #{status}
+        where id = #{musicId} and `status` != #{status}
+    </update>
+
+    <select id="selectEnabled" resultType="com.shortvideo.pojo.entity.Bgm">
+        select <include refid="cols"/>
+        from bgm
+        where status = 1
+        order by id desc
+    </select>
+    <select id="selectListAll" resultType="com.shortvideo.pojo.entity.Bgm">
+        select <include refid="cols"/>
+        from bgm
+        order by id desc
+    </select>
+    <select id="selectById" resultType="com.shortvideo.pojo.entity.Bgm" parameterType="java.lang.Long">
+        select <include refid="cols"/>
+        from bgm
+        where id = #{musicId}
+    </select>
+</mapper>

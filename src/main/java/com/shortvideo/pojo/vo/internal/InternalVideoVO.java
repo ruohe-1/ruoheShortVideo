@@ -23,7 +23,7 @@ public class InternalVideoVO {
     private Integer duration;
     private Integer status;
     private LocalDateTime createdTime;
-
+    private String images;
     // 添加入AI审核结果
     private AiAuditVO aiAuditVO;
 }

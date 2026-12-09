@@ -117,7 +117,7 @@ public class RagIndexConsumer {
         appendLine(sb, "标签", videoKnowledgeVO.getTags());
         appendLine(sb, "作者", videoKnowledgeVO.getAuthorName());
         appendLine(sb, "内容", truncate(videoKnowledgeVO.getCoreText(), 6000));
-        appendLine(sb, "描述", truncate(videoKnowledgeVO.getDescription(), 300));
+        appendLine(sb, "描述", truncate(videoKnowledgeVO.getDescription(), 6000));
         return sb.toString().trim();
     }
     private String truncate(String text, int max) {

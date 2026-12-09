@@ -5,10 +5,7 @@ import com.shortvideo.pojo.dto.video.SuggestWord;
 import com.shortvideo.pojo.entity.Video;
 import com.shortvideo.pojo.entity.VideoAiAudit;
 import com.shortvideo.pojo.vo.internal.InternalVideoVO;
-import com.shortvideo.pojo.vo.video.RecommendCandidateVO;
-import com.shortvideo.pojo.vo.video.VideoCardVO;
-import com.shortvideo.pojo.vo.video.VideoFeedVO;
-import com.shortvideo.pojo.vo.video.VideoSearchVO;
+import com.shortvideo.pojo.vo.video.*;
 import org.apache.ibatis.annotations.*;
 
 import java.util.ArrayList;
@@ -133,4 +130,10 @@ public interface VideoMapper {
 
     //根据视频id列表获取视频标题
     List<Video> getVideoTitleByVideoIds(List<Long> videoIds);
+
+    // 根据视频id列表获取推荐视频列表(精选用)
+    List<FeaturedVideoVO> selectFeaturedByIds(List<Long> wanted);
+
+    // 根据视频类别获取推荐视频列表(精选 池子不足数据库候选用)
+    List<FeaturedVideoVO> selectFeatureByCategory(@Param("categoryId") Long categoryId,@Param("excludeIds") Set<Long> exclude,@Param("needCount") int need);
 }
