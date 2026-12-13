@@ -29,6 +29,8 @@ import java.util.function.BiConsumer;
 @Component
 @Slf4j
 public class AiAssistantClient {
+    @Value("${ai.internal-token}")
+    private String internalToken;
 
     private final RestClient restClient;
     private final HttpClient httpClient;   // 流式用（需要拿到原始 InputStream）
@@ -215,6 +217,7 @@ public void streamTo(AssistantChatRequestDTO req, SseSink sink,
             String response =  restClient.post()
                     .uri("/internal/cache/invalidate")
                     .body(body)
+                    .header("X-Internal-Token",internalToken)
                     .contentType(MediaType.APPLICATION_JSON)
                     .retrieve()
                     .body(String.class);

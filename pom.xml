@@ -148,6 +148,14 @@
                     </excludes>
                 </configuration>
             </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <!-- JDK 23 起默认不跑注解处理，这里显式打开，让 Lombok 生效 -->
+                    <proc>full</proc>
+                </configuration>
+            </plugin>
         </plugins>
     </build>
 </project>
