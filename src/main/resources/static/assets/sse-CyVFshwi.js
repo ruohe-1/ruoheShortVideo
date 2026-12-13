@@ -1,7 +1,0 @@
-import{f as e,l as t}from"./api-BKR4Ho-_.js";async function n(n,{method:i=`GET`,body:a,onEvent:o,onError:s,onClose:c}={},l){let u=e=>fetch(n,{method:i,headers:{Accept:`text/event-stream`,...a?{"Content-Type":`application/json`}:{},...e?{Authorization:`Bearer ${e}`}:{}},body:a?JSON.stringify(a):void 0,signal:l}),d;try{d=await u(t())}catch(e){e.name!==`AbortError`&&s?.(e);return}if(d.status===401)try{d=await u(await e())}catch{s?.(Error(`登录已过期，请重新登录`));return}if(!d.ok){if(d.status===401)s?.(Error(`登录已过期，请重新登录`));else{let e=``;try{let t=await d.json();e=t?.msg||t?.message||``}catch{}s?.(Error(e||`SSE 连接失败: ${d.status}`))}return}if(!d.body){s?.(Error(`当前浏览器不支持流式响应`));return}let f=d.body.getReader(),p=new TextDecoder(`utf-8`),m=``;try{for(;;){let{value:e,done:t}=await f.read();if(t)break;m=(m+p.decode(e,{stream:!0})).replace(/\r\n/g,`
-`);let n;for(;(n=m.indexOf(`
-
-`))>=0;){let e=m.slice(0,n);m=m.slice(n+2);let t=r(e);t&&o?.(t.event,t.data,t.id)}}if(m.trim()){let e=r(m.replace(/\r\n/g,`
-`));e&&o?.(e.event,e.data,e.id)}c?.()}catch(e){if(e.name===`AbortError`)return;s?.(e)}}function r(e){let t=`message`,n=null,r=[];for(let i of e.split(`
-`)){let e=i.trimStart();!e||e.startsWith(`:`)||(e.startsWith(`event:`)?t=e.slice(6).trim():e.startsWith(`id:`)?n=e.slice(3).trim():e.startsWith(`data:`)&&r.push(e.slice(5).replace(/^ /,``)))}if(!r.length)return null;let i=r.join(`
-`);try{return{event:t,data:JSON.parse(i),id:n}}catch{return{event:t,data:i,id:n}}}export{n as t};
