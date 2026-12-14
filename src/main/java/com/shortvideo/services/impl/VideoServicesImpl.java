@@ -409,7 +409,11 @@ public class VideoServicesImpl implements VideoServices {
         String keywordTrim = keyword == null ? null : keyword.trim();
         //记录搜索量(提供热搜榜)
         try {
-            searchHotMapper.upsertSearchCount(keywordTrim,1);
+            //压测的关键词全是「赶海」，等于 64 个并发同时去 update 同一行。InnoDB 对同一行加排他锁，因此全部请求被串行化
+//            searchHotMapper.upsertSearchCount(keywordTrim, 1L);
+            if (keywordTrim != null) {
+                stringRedisTemplate.opsForZSet().incrementScore("search:hot:cnt", keywordTrim, 1);
+            }
         }catch (Exception e){
             log.warn("记录搜索量失败: {}", keywordTrim,e);
         }

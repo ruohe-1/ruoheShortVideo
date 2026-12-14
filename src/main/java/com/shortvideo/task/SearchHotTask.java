@@ -14,6 +14,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -52,6 +53,16 @@ public class SearchHotTask {
         stringRedisTemplate.opsForZSet().add(RedisConstants.SEARCH_HOT_KEY, tuples);
         stringRedisTemplate.expire(RedisConstants.SEARCH_HOT_KEY, HOT_TTL, TimeUnit.MINUTES);
         log.info("热搜榜刷新完成: {} 个词, 耗时 {}ms", tuples.size(), System.currentTimeMillis() - start);
-
+        Set<ZSetOperations.TypedTuple<String>> pending =
+                stringRedisTemplate.opsForZSet().rangeWithScores("search:hot:cnt", 0, -1);
+        if(pending != null && !pending.isEmpty()){
+            for(ZSetOperations.TypedTuple<String> t : pending){
+                String kw = t.getValue();
+                double inc = t.getScore() == null ? 0 : t.getScore();
+                if(kw == null) continue;
+                searchHotMapper.upsertSearchCount(kw, (long) inc);
+            }
+        }
+        stringRedisTemplate.delete("search:hot:cnt");
     }
 }

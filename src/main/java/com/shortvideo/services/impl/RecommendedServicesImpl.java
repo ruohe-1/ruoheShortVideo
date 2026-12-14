@@ -20,12 +20,17 @@ import com.shortvideo.util.RedisConstants;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 @Slf4j
 @Service
 public class RecommendedServicesImpl implements RecommendedServices {
+    // 重建锁
+    private final ConcurrentHashMap<String, Object> REBUILD_LOCKS = new ConcurrentHashMap<>();
+
+
     // 打分权重（加起来 = 1）
     //为什么分开四项而不是一个总分：追求"可解释"和"好调"。
     //某个指标不对劲，只动它那一个权重即可，不用重来。
@@ -61,7 +66,7 @@ public class RecommendedServicesImpl implements RecommendedServices {
         Long userId = CurrentHolderUtil.getCurrent();
         //2. 拿这个用户的排序结果池
         List<Long> pool = getRankedPool(userId);
-        System.out.println("推荐池视频列表为 = " + pool);
+//        System.out.println("推荐池视频列表为 = " + pool);
         int start = Math.max(offset, 0);
         //3. 从池子里按"下标"切一页
         if(start > pool.size()){
@@ -88,6 +93,11 @@ public class RecommendedServicesImpl implements RecommendedServices {
     //获取推荐池 有缓存直接用 没有就现场算并写缓存
     private List<Long> getRankedPool(Long userId) {
         String key = RedisConstants.FEED_REC_PREFIX + (userId == null ? "guest" : userId);
+        //缓存读取顺序反过来，本地内存优先，省掉每次反序列化 500 个 id
+        // 本地兜底缓存 Redis 挂掉时，5 分钟内同一用户直接复用上次算好的池子
+        List<Long> local = localPoolCache.get(key);
+        if(local != null ) return local;
+
         try {
             String cached = stringRedisTemplate.opsForValue().get(key);//存进去列表被序列化成字符串了
             if(cached != null && !cached.isEmpty()){
@@ -97,23 +107,65 @@ public class RecommendedServicesImpl implements RecommendedServices {
         }catch (Exception e){
             // Redis 不可用：不抛、不白屏，继续往下走本地兜底
             log.warn("[feed] Redis 结果池缓存不可用，降级到本地缓存：{}", e.getMessage());
+            // Redis 挂了：本地没有就返回空，不进重建，防止雪崩
+            return localPoolCache.get(key) != null ? localPoolCache.get(key) : Collections.emptyList();
         }
-        // 本地兜底缓存 Redis 挂掉时，5 分钟内同一用户直接复用上次算好的池子
-        List<Long> local = localPoolCache.get(key);
-        if(local != null && !local.isEmpty()) return local;
-        //缓存为空需计算 重建
-        List<Long> pool = buildRankedPool(userId);
-        if(!pool.isEmpty()){
+        // 3. 双 miss → 加锁重建
+        return rebuildOnce(key, userId);
+//        //缓存为空需计算 重建
+//        List<Long> pool = buildRankedPool(userId);
+//        if(!pool.isEmpty()){
+//            localPoolCache.put(key, pool);
+//            try {
+//                stringRedisTemplate.opsForValue()
+//                        .set(key, JSON.toJSONString(pool),POOL_CACHE_SECONDS, TimeUnit.SECONDS);
+//            }catch (Exception e){
+//                // 回写失败没关系：本地缓存已经有了，下次还能用
+//                log.warn("[feed] 回写 Redis 结果池失败：{}", e.getMessage());
+//            }
+//        }
+//        return pool;
+    }
+
+    // 重建推荐池
+    private List<Long> rebuildOnce(String key, Long userId) {
+        Object lock = REBUILD_LOCKS.computeIfAbsent(key, k -> new Object());
+        try {
+            synchronized (lock){
+                // 双检查锁 : 本地
+                List<Long> again = localPoolCache.get(key);
+                if(again != null) return again;
+                // 双检查：redis
+                try {
+                    String cached = stringRedisTemplate.opsForValue().get(key);
+                    if(cached != null && !cached.isEmpty()){
+                        List<Long> ids = JSON.parseArray(cached,Long.class);
+                        if(ids != null) {
+                            localPoolCache.put(key, ids);
+                            return ids;
+                        }
+                    }
+                }catch (Exception _){}
+            }
+            List<Long> pool = buildRankedPool(userId);
+            if(pool.isEmpty()){ // 空结果短 TTL 缓存，防穿透
+                localPoolCache.put(key, Collections.emptyList());
+                try {
+                    stringRedisTemplate.opsForValue().set(key, "[]", 30, TimeUnit.SECONDS);
+                } catch (Exception ignored) {}
+                return pool;
+            }
             localPoolCache.put(key, pool);
             try {
-                stringRedisTemplate.opsForValue()
-                        .set(key, JSON.toJSONString(pool),POOL_CACHE_SECONDS, TimeUnit.SECONDS);
-            }catch (Exception e){
-                // 回写失败没关系：本地缓存已经有了，下次还能用
-                log.warn("[feed] 回写 Redis 结果池失败：{}", e.getMessage());
+                stringRedisTemplate.opsForValue().set(key, JSON.toJSONString(pool),
+                        POOL_CACHE_SECONDS, TimeUnit.SECONDS);
+            } catch (Exception e) {
+                log.warn("[feed] 回写 Redis 失败：{}", e.getMessage());
             }
+            return pool;
+        }finally {
+            REBUILD_LOCKS.remove(key, lock); // 只在锁还是自己这个时才移除
         }
-        return pool;
     }
 
     //构建推荐池 流程是多路召回 合并去重 过滤 加权打分 重排

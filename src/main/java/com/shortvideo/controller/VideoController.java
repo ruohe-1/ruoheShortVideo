@@ -137,10 +137,11 @@ public class VideoController {
     @GetMapping("/recommend")
     public Result<CursorPageVO<VideoFeedVO>> recommendVideo(@RequestParam(name = "offset") Integer offset,
                                               @RequestParam(name = "size") int size) {
-        System.out.println("开始推荐视频");
+        // 打印日志 这里会导致调用接口变慢 因为底层是有锁的 synchronized 的 PrintStream
+//        System.out.println("开始推荐视频");
         CursorPageVO<VideoFeedVO> voCursorPageVO = recommendedServices.recommendVideo(offset, size);
         if(voCursorPageVO.getRecords() == null || voCursorPageVO.getRecords().isEmpty()) return Result.success(null);
-        System.out.println("推荐视频结束");
+//        System.out.println("推荐视频结束");
         return Result.success(voCursorPageVO);
     }
 
