@@ -122,7 +122,7 @@ sql/                    # 数据库建表脚本
 
 ## 性能
 
-> 实测环境：阿里云 2 核 4G / 单实例 / 100Mbps / Docker Compose 五容器，本地 Windows → 公网 IP。压测与复现见主仓库 [`scripts/loadtest/`](https://github.com/ruohe-1/ruoheShortVideo-ALL/tree/main/scripts/loadtest)。
+> 实测环境：阿里云 2 核 4G / 单实例 / 100Mbps / Docker Compose 五容器，本地 Windows → 公网 IP。
 
 ### 只读接口
 
